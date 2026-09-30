@@ -1,5 +1,5 @@
 {
-  "name": "app-realitorg-obsidian-drive-on-demand-client-obsidian-ts",
+  "name": "app-realitorg-obsidiandriveondemand-client-obsidian-ts",
   "projectType": "application",
   "sourceRoot": "{projectRoot}/src",
   "targets": {
