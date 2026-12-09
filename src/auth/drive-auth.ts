@@ -15,6 +15,14 @@ export interface DriveAuthOptions {
 
 /** Fournit un access token Google valide. Le refresh (et donc le client_secret)
  *  est délégué au broker srv0 : le plugin n'échange jamais directement avec Google. */
+function refreshErrorCode(res: { json<T>(): T }): string | undefined {
+  try {
+    return res.json<{ error?: string }>().error;
+  } catch {
+    return undefined; // page d'erreur HTML d'un proxy : pas une révocation
+  }
+}
+
 export class ObsidianDriveAuth {
   private cached: { value: string; exp: number } | null = null;
 
@@ -35,7 +43,8 @@ export class ObsidianDriveAuth {
         const r = await refreshAccessToken(this.opts.http, refresh, byo);
         this.cached = { value: r.accessToken, exp: Date.now() + r.expiresIn * 1000 };
         return r.accessToken;
-      } catch {
+      } catch (e) {
+        if (!String(e).includes('invalid_grant')) throw e; // panne passagère : on garde l'accès
         await this.opts.store.clear();
         this.cached = null;
         throw new Error('NEED_INTERACTIVE_AUTH');
@@ -50,10 +59,15 @@ export class ObsidianDriveAuth {
       body: JSON.stringify({ refresh_token: refresh }),
     });
     if (res.status !== 200) {
-      // Refresh invalide/révoqué → on force une nouvelle auth interactive.
-      await this.opts.store.clear();
-      this.cached = null;
-      throw new Error('NEED_INTERACTIVE_AUTH');
+      // Seul un accès révoqué ou expiré chez Google (invalid_grant) oblige à se reconnecter.
+      // Une panne passagère (500, 502 pendant un redémarrage…) ne doit jamais déconnecter :
+      // l'appel est réessayé au prochain tick.
+      if (refreshErrorCode(res) === 'invalid_grant') {
+        await this.opts.store.clear();
+        this.cached = null;
+        throw new Error('NEED_INTERACTIVE_AUTH');
+      }
+      throw new Error(`Drive refresh ${res.status}: ${res.text.slice(0, 200)}`);
     }
     const j = res.json<RefreshResponse>();
     this.cached = { value: j.access_token, exp: Date.now() + j.expires_in * 1000 };

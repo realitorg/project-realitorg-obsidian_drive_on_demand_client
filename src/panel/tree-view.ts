@@ -1,3 +1,4 @@
+import { errorText } from '../util/error-text';
 // src/panel/tree-view.ts
 import { ItemView, WorkspaceLeaf, Notice, setIcon } from 'obsidian';
 import { DriveTreeModel, type TreeNode } from './tree-model';
@@ -238,7 +239,7 @@ export class DriveTreeView extends ItemView {
       if (String(e).includes('NEED_INTERACTIVE_AUTH')) {
         out.createDiv({ text: t('panel.notConnected') });
       } else {
-        out.createDiv({ text: t('panel.error', { error: String(e) }) });
+        out.createDiv({ text: t('panel.error', { error: errorText(e) }) });
       }
     }
     if (generation !== this.renderGeneration) return;

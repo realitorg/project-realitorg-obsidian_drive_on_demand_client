@@ -1,3 +1,4 @@
+import { errorText } from './util/error-text';
 import { Plugin, Notice, TFile, TFolder, type TAbstractFile, MarkdownView, setIcon } from 'obsidian';
 import { obsidianHttp } from './http';
 import { genId } from './auth/state';
@@ -129,7 +130,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
         try {
           await engine.unsyncAll();
         } catch (e) {
-          new Notice(t('panel.errorSync', { error: String(e) }));
+          new Notice(t('panel.errorSync', { error: errorText(e) }));
           return;
         }
       }
@@ -361,7 +362,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
       index: this.index, state: syncState, drive: this.drive, outbox,
       isPluginRemoval: (p) => pluginRemoved.covers(p),
       confirmMass: (count) => confirmModal(this.app, t('delete.confirmDrive', { count }), t('delete.confirmButton')),
-      onError: (p, e) => new Notice(t('delete.driveError', { path: p, error: String(e) })),
+      onError: (p, e) => new Notice(t('delete.driveError', { path: p, error: errorText(e) })),
       onDone: refreshPanels,
     });
 
@@ -372,14 +373,14 @@ export default class GoogleDriveFodPlugin extends Plugin {
     this.app.workspace.onLayoutReady(() => {
       this.registerEvent(
         this.app.vault.on('create', (file) => {
-          void create.handleCreate(toNfc(file.path), file instanceof TFolder).catch((e) => new Notice(t('main.createError', { error: String(e) })));
+          void create.handleCreate(toNfc(file.path), file instanceof TFolder).catch((e) => new Notice(t('main.createError', { error: errorText(e) })));
         }),
       );
       this.registerEvent(this.app.vault.on('delete', (file) => deleteRelay.onDelete(toNfc(file.path))));
       // Déplacement / renommage local (glisser un fichier dans un dossier synchronisé, etc.)
       this.registerEvent(
         this.app.vault.on('rename', (file, oldPath) => {
-          void this.handleLocalRename(create, file, oldPath).catch((e) => new Notice(t('main.createError', { error: String(e) })));
+          void this.handleLocalRename(create, file, oldPath).catch((e) => new Notice(t('main.createError', { error: errorText(e) })));
         }),
       );
     });
@@ -435,7 +436,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
         setStatus('ok');
         this.onConnected();
       } catch (e) {
-        new Notice(t('main.claimError', { error: String(e) }));
+        new Notice(t('main.claimError', { error: errorText(e) }));
       }
     });
 
@@ -507,7 +508,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
           if (msgKey) new Notice(t(msgKey));
         } catch (e) {
           // Pas encore téléchargé : sans réseau, rien à afficher ; le dire simplement.
-          new Notice(isNetworkError(e) ? t('main.hydrationOffline') : t('main.hydrationError', { error: String(e) }));
+          new Notice(isNetworkError(e) ? t('main.hydrationOffline') : t('main.hydrationError', { error: errorText(e) }));
           return;
         }
         // Déjà sur l'appareil : la vérification d'une version plus récente est un bonus ;
@@ -518,7 +519,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
         } catch (e) {
           if (!isNetworkError(e)) {
             setStatus('error');
-            new Notice(t('main.refreshError', { error: String(e) }));
+            new Notice(t('main.refreshError', { error: errorText(e) }));
           }
         }
       }),
@@ -563,7 +564,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
       new Notice(t('action.synced'));
     } catch (e) {
       setStatus('error');
-      new Notice(t('action.syncError', { error: String(e) }));
+      new Notice(t('action.syncError', { error: errorText(e) }));
     }
   }
 

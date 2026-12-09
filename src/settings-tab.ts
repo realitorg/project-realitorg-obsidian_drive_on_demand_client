@@ -1,3 +1,4 @@
+import { errorText } from './util/error-text';
 import { App, PluginSettingTab, Setting, Notice, type ButtonComponent, type SettingDefinitionItem } from 'obsidian';
 import { CancelToken, isCancelledError } from './util/cancel-token';
 import type GoogleDriveFodPlugin from './main';
@@ -331,7 +332,7 @@ export class DriveOnDemandSettingTab extends PluginSettingTab {
           }, token);
           new Notice(msg);
         } catch (e) {
-          new Notice(isCancelledError(e) ? t('settings.cancelled') : t('settings.vaultError', { error: String(e) }));
+          new Notice(isCancelledError(e) ? t('settings.cancelled') : t('settings.vaultError', { error: errorText(e) }));
         } finally {
           token = null;
           b.setDisabled(false).setButtonText(label);

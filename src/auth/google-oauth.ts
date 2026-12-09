@@ -38,9 +38,15 @@ async function postForm(http: HttpFn, params: Record<string, string>): Promise<G
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(params).toString(),
   });
-  const j = res.json<GoogleTokenResponse>();
+  let j: GoogleTokenResponse = {};
+  try {
+    j = res.json<GoogleTokenResponse>();
+  } catch {
+    // réponse non JSON (proxy, panne) : détail = texte brut
+  }
   if (res.status !== 200) {
-    const detail = j.error_description ?? j.error ?? res.text;
+    // le code (invalid_grant…) reste dans le message : il décide d'une reconnexion
+    const detail = [j.error, j.error_description].filter(Boolean).join(': ') || res.text;
     throw new Error(`Google token ${res.status}: ${detail}`);
   }
   return j;

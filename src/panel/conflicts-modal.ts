@@ -1,3 +1,4 @@
+import { errorText } from '../util/error-text';
 import { App, ButtonComponent, Modal, Notice, Setting, TextComponent } from 'obsidian';
 import type { ConflictPair, ConflictResolver } from './conflicts';
 import { changedLineCount, diffLines } from '../util/line-diff';
@@ -73,7 +74,7 @@ export class ConflictsModal extends Modal {
     try {
       new Notice(await this.ctl.repair(), 10000);
     } catch (e) {
-      new Notice(t('conflicts.error', { error: String(e) }));
+      new Notice(t('conflicts.error', { error: errorText(e) }));
     } finally {
       b.setDisabled(false).setButtonText(t('settings.syncNow'));
       await this.render();
@@ -142,7 +143,7 @@ export class ConflictCompareModal extends Modal {
       this.close();
       this.onDone();
     } catch (e) {
-      new Notice(t('conflicts.error', { error: String(e) }));
+      new Notice(t('conflicts.error', { error: errorText(e) }));
     }
   }
 }

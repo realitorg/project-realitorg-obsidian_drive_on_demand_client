@@ -55,16 +55,30 @@ describe('ObsidianDriveAuth', () => {
     expect(http).toHaveBeenCalledTimes(1);
   });
 
-  it('clear le refresh et throw NEED_INTERACTIVE_AUTH si le broker répond non-200', async () => {
+  it('accès révoqué (invalid_grant) : oublie le refresh et demande de se reconnecter', async () => {
     const store = memoryStore();
     await store.setRefresh('1//rt');
-    const http = vi.fn(async () => jsonResponse(500, { error: 'boom' })) as unknown as HttpFn;
+    const http = vi.fn(async () => jsonResponse(400, { error: 'invalid_grant' })) as unknown as HttpFn;
     const auth = new ObsidianDriveAuth({ http, store, brokerBase: 'https://broker' });
 
     await expect(auth.getAccessToken()).rejects.toThrow('NEED_INTERACTIVE_AUTH');
     expect(await store.getRefresh()).toBeNull();
-    // un second appel throw encore (cache bien réinitialisé, pas de token résiduel)
     await expect(auth.getAccessToken()).rejects.toThrow('NEED_INTERACTIVE_AUTH');
+  });
+
+  it('panne passagère du serveur (500, 502…) : garde le refresh, réessaie plus tard', async () => {
+    const store = memoryStore();
+    await store.setRefresh('1//rt');
+    const http = vi.fn()
+      .mockImplementationOnce(async () => jsonResponse(500, { error: 'internal_failure' }))
+      .mockImplementationOnce(async () => ({ status: 502, text: 'Bad Gateway', json: () => { throw new Error('html'); } }))
+      .mockImplementation(async () => jsonResponse(200, { access_token: 'AT', expires_in: 3599 })) as unknown as HttpFn;
+    const auth = new ObsidianDriveAuth({ http, store, brokerBase: 'https://broker' });
+
+    await expect(auth.getAccessToken()).rejects.toThrow('Drive refresh 500');
+    await expect(auth.getAccessToken()).rejects.toThrow('Drive refresh 502');
+    expect(await store.getRefresh()).toBe('1//rt');
+    expect(await auth.getAccessToken()).toBe('AT');
   });
 
   it('setRefreshFromClaim persiste le token', async () => {
