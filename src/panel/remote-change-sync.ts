@@ -5,12 +5,13 @@ import { MASS_DELETE_THRESHOLD, topLevel } from './delete-relay';
 import { isIgnored } from '../mirror/tree-mirror';
 import { toNfc } from '../util/nfc';
 import { isNetworkError } from '../util/network-error';
+import { localName } from '../drive/drive-client';
 import type { PersistAdapter } from '../auth/token-store';
 
 interface RemoteDrive {
   getStartPageToken(): Promise<string>;
   getRootFolderId(): Promise<string>;
-  fileStatus(fileId: string): Promise<{ gone: true } | { gone: false; parents: string[] }>;
+  fileStatus(fileId: string): Promise<{ gone: true } | { gone: false; parents: string[]; name?: string }>;
   listChanges(pageToken: string): Promise<{
     changes: { fileId: string; removed: boolean; name?: string; parents?: string[]; mimeType?: string }[];
     newStartPageToken?: string;
@@ -24,6 +25,13 @@ interface RemoteVault {
   rename(oldPath: string, newPath: string): Promise<void>;
   /** Vers le `.trash` du vault, jamais une suppression définitive. */
   trashToVault(path: string): Promise<void>;
+}
+
+export interface RepairResult {
+  renamed: number;
+  removed: number;
+  untracked: number;
+  failed: number;
 }
 
 export interface RemoteChangeSyncOptions {
@@ -165,7 +173,7 @@ export class RemoteChangeSync {
     const entry = this.opts.index.get(curPath);
     if (!entry) return;
 
-    const newPath = this.computeNewPath(curPath, c, rootMappingId, byId);
+    const newPath = this.computeNewPath(curPath, c, entry.mimeType, rootMappingId, byId);
     if (newPath !== curPath && !isIgnored(newPath)) {
       await this.opts.vault.rename(curPath, newPath); // renommé/déplacé sur Drive → en local
       await reindexPaths(this.opts.index, this.opts.state, curPath, newPath);
@@ -202,6 +210,66 @@ export class RemoteChangeSync {
     if (changed || gone.length > 0) this.opts.onRemoteChanges?.();
   }
 
+  /** Réparation : confronte CHAQUE élément suivi au drive, en une passe, sans dépendre du
+   *  fil des changements. Supprimé sur le drive → `.trash` du coffre (mêmes règles qu'une
+   *  suppression distante) ; renommé ou déplacé → remis au bon chemin ; sorti de la zone
+   *  suivie → plus suivi, copie locale gardée. Un élément en échec est compté et sauté. */
+  async repair(onProgress?: (done: number, total: number) => void): Promise<RepairResult> {
+    const rootMappingId = await this.rootMapping();
+    const result: RepairResult = { renamed: 0, removed: 0, untracked: 0, failed: 0 };
+    const depth = (p: string) => p.split('/').length;
+    // dossiers avant leur contenu : un dossier remis en place emmène ses enfants
+    const ids = this.opts.index.paths().sort((a, b) => depth(a) - depth(b))
+      .map((p) => this.opts.index.get(p)?.driveId)
+      .filter((id): id is string => Boolean(id));
+    const gone: string[] = [];
+    let done = 0;
+    for (const id of ids) {
+      onProgress?.(done++, ids.length);
+      const byId = new Map<string, string>();
+      for (const p of this.opts.index.paths()) {
+        const e = this.opts.index.get(p);
+        if (e) byId.set(e.driveId, p);
+      }
+      const path = byId.get(id);
+      if (!path || gone.some((g) => path === g || path.startsWith(`${g}/`))) continue;
+      try {
+        const st = await this.opts.drive.fileStatus(id);
+        if (st.gone) { gone.push(path); continue; }
+        const slash = path.lastIndexOf('/');
+        const localParent = slash < 0 ? '' : path.slice(0, slash);
+        const localParentId = localParent ? this.opts.index.get(localParent)?.driveId : rootMappingId;
+        const parentId = st.parents.find((pid) => pid === rootMappingId || byId.has(pid));
+        let newParent: string;
+        if (parentId !== undefined) newParent = parentId === rootMappingId ? '' : (byId.get(parentId) as string);
+        else if (localParentId && !st.parents.includes(localParentId)) {
+          await untrackPaths(this.opts.index, this.opts.state, path); // sorti de la zone suivie
+          result.untracked++;
+          continue;
+        } else newParent = localParent; // parent local non suivi : seul le nom compte
+        const mimeType = this.opts.index.get(path)?.mimeType ?? '';
+        const name = st.name ? localName(toNfc(st.name), mimeType) : path.slice(slash + 1);
+        const newPath = newParent ? `${newParent}/${name}` : name;
+        if (newPath !== path && !isIgnored(newPath)) {
+          await this.opts.vault.rename(path, newPath);
+          await reindexPaths(this.opts.index, this.opts.state, path, newPath);
+          this.opts.onRename?.(path, newPath);
+          result.renamed++;
+        }
+      } catch (e) {
+        if (isNetworkError(e) && !String(e).includes('délai dépassé')) throw e;
+        console.error('[gdrive-fod] réparation : élément sauté', path, e);
+        result.failed++;
+      }
+    }
+    onProgress?.(ids.length, ids.length);
+    const top = topLevel(gone);
+    await this.applyRemovals(top);
+    result.removed = top.length;
+    if (result.renamed + result.removed + result.untracked > 0) this.opts.onRemoteChanges?.();
+    return result;
+  }
+
   private async applyRemovals(paths: string[]): Promise<void> {
     if (paths.length === 0) return;
     const propagate =
@@ -228,10 +296,11 @@ export class RemoteChangeSync {
   private computeNewPath(
     curPath: string,
     c: { name?: string; parents?: string[] },
+    mimeType: string,
     rootMappingId: string,
     byId: Map<string, string>,
   ): string {
-    const newName = c.name ? toNfc(c.name) : undefined;
+    const newName = c.name ? localName(toNfc(c.name), mimeType) : undefined;
     if (!newName) return curPath;
     const parentId = c.parents?.[0];
     let parentPath: string | undefined;

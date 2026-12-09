@@ -8,6 +8,7 @@ import { isFolder as isDriveFolder } from '../drive/drive-client';
 import { guessMimeType } from '../util/mime';
 import { toNfc } from '../util/nfc';
 import { reindexPaths } from '../mirror/reindex';
+import { isConflictCopy } from './conflicts';
 
 export type CreateResult = 'created' | 'skipped';
 
@@ -135,7 +136,7 @@ export class CreateManager {
 
   private async process(path: string, isFolder: boolean): Promise<CreateResult> {
     if (this.opts.wasPluginCreated?.(path)) return 'skipped';
-    if (isIgnored(path) || this.opts.index.get(path)) return 'skipped';
+    if (isIgnored(path) || this.opts.index.get(path) || (!isFolder && isConflictCopy(path))) return 'skipped';
     const parentDriveId = await this.resolveParentDriveId(path);
     if (parentDriveId === null) return 'skipped'; // hors zone synchronisée
     return this.createUnder(path, isFolder, parentDriveId);
@@ -144,7 +145,8 @@ export class CreateManager {
   /** Crée `path` (fichier ou dossier) sur Drive sous `parentDriveId`. Pour un dossier,
    *  crée aussi récursivement son contenu LOCAL (fichiers créés/déposés dedans). */
   private async createUnder(path: string, isFolder: boolean, parentDriveId: string): Promise<CreateResult> {
-    if (isIgnored(path)) return 'skipped';
+    // copie de conflit : reste sur cet appareil jusqu'à sa résolution
+    if (isIgnored(path) || (!isFolder && isConflictCopy(path))) return 'skipped';
     const name = path.split('/').pop() as string;
 
     if (isFolder) {

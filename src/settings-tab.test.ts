@@ -45,7 +45,7 @@ describe('DriveOnDemandSettingTab.getSettingDefinitions', () => {
   it('connecté : ajoute la synchronisation, le dossier de travail et les réglages du vault', async () => {
     const tab = await onglet({ connecte: true });
     const noms = visibles(tab.getSettingDefinitions() as Definition[]);
-    expect(noms).toContain('Synchroniser maintenant');
+    expect(noms).toContain('Réparer la synchronisation');
     expect(noms).toContain('Dossier de travail');
     expect(noms).toContain('Téléverser mes réglages');
     expect(noms).toContain('Tirer les réglages');

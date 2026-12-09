@@ -27,6 +27,12 @@ export function isGoogleNative(mime: string): boolean {
   return mime.startsWith('application/vnd.google-apps.') && mime !== FOLDER_MIME;
 }
 
+/** Nom local d'un élément du drive : un fichier Google natif (Docs/Sheets/Slides, sans
+ *  extension sur le drive) est une note-lien `<nom>.md` dans le coffre. */
+export function localName(driveName: string, mimeType: string): string {
+  return isGoogleNative(mimeType) ? `${driveName}.md` : driveName;
+}
+
 /** encodeURIComponent ne protège pas l'apostrophe → on l'encode explicitement. */
 function q(query: string): string {
   return encodeURIComponent(query).replace(/'/g, '%27');
@@ -237,12 +243,12 @@ export class DriveClient {
 
   /** État actuel d'un élément : absent (supprimé définitivement ou inaccessible), à la
    *  corbeille, ou présent avec ses parents. */
-  async fileStatus(fileId: string): Promise<{ gone: true } | { gone: false; parents: string[] }> {
-    const res = await this.http({ url: `${API}/files/${fileId}?fields=trashed,parents`, headers: await this.headers() });
+  async fileStatus(fileId: string): Promise<{ gone: true } | { gone: false; parents: string[]; name?: string }> {
+    const res = await this.http({ url: `${API}/files/${fileId}?fields=trashed,parents,name`, headers: await this.headers() });
     if (res.status === 404) return { gone: true };
     if (res.status !== 200) throw new Error(`Drive fileStatus ${res.status}: ${res.text}`);
-    const j = res.json<{ trashed?: boolean; parents?: string[] }>();
-    return j.trashed ? { gone: true } : { gone: false, parents: j.parents ?? [] };
+    const j = res.json<{ trashed?: boolean; parents?: string[]; name?: string }>();
+    return j.trashed ? { gone: true } : { gone: false, parents: j.parents ?? [], name: j.name };
   }
 
   /** Met un fichier ou dossier dans la corbeille Drive (récupérable 30 jours), jamais une

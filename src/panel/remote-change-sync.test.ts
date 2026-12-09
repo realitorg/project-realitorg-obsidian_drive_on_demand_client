@@ -272,4 +272,57 @@ describe('RemoteChangeSync', () => {
     await expect(rcs.scan()).rejects.toThrow('DISCONNECTED');
     expect(raw.changesToken).toBe('CUR');
   });
+
+  it('repair : supprimé → .trash, renommé → remis en place, déplacé hors zone → plus suivi, échec → compté', async () => {
+    const { rcs, vault, index, drive } = await setup([], async (i, s) => {
+      await i.set('dir', folderEntry('DIR'));
+      for (const [p, id] of [['dir/gone.md', 'G'], ['dir/old.md', 'R'], ['dir/out.md', 'O'], ['dir/ok.md', 'K'], ['dir/err.md', 'E']]) {
+        await i.set(p, fileEntry(id)); await s.setFileSynced(p, true);
+      }
+    });
+    drive.fileStatus.mockImplementation(async (id: string) => {
+      if (id === 'G') return { gone: true };
+      if (id === 'E') throw new Error('Drive fileStatus 500: x');
+      if (id === 'DIR') return { gone: false, parents: ['REALROOT'], name: 'dir' } as never;
+      if (id === 'R') return { gone: false, parents: ['DIR'], name: 'new.md' } as never;
+      if (id === 'O') return { gone: false, parents: ['AILLEURS'], name: 'out.md' } as never;
+      return { gone: false, parents: ['DIR'], name: 'ok.md' } as never;
+    });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = await rcs.repair();
+    spy.mockRestore();
+    expect(r).toEqual({ renamed: 1, removed: 1, untracked: 1, failed: 1 });
+    expect(vault.rename).toHaveBeenCalledWith('dir/old.md', 'dir/new.md');
+    expect(vault.trashToVault).toHaveBeenCalledWith('dir/gone.md');
+    expect(index.has('dir/new.md')).toBe(true);
+    expect(index.has('dir/out.md')).toBe(false);
+    expect(index.has('dir/ok.md')).toBe(true);
+  });
+
+  it('repair : dossier renommé sur le drive → son contenu suit, sans renommage en double', async () => {
+    const { rcs, vault, index, drive } = await setup([], async (i, s) => {
+      await i.set('dir', folderEntry('DIR'));
+      await i.set('dir/a.md', fileEntry('A')); await s.setFileSynced('dir/a.md', true);
+    });
+    drive.fileStatus.mockImplementation(async (id: string) =>
+      (id === 'DIR' ? { gone: false, parents: ['REALROOT'], name: 'dossier' } : { gone: false, parents: ['DIR'], name: 'a.md' }) as never);
+    const r = await rcs.repair();
+    expect(r.renamed).toBe(1);
+    expect(vault.rename).toHaveBeenCalledTimes(1);
+    expect(index.has('dossier/a.md')).toBe(true);
+  });
+
+  it('note-lien Google Doc (Budget.md en local, Budget sur le drive) : ni scan ni repair ne la renomment', async () => {
+    const doc = (id: string): MirrorEntry => ({ driveId: id, mimeType: 'application/vnd.google-apps.document', isFolder: false, hydrated: true, pinned: true });
+    const { rcs, vault, drive } = await setup(
+      [{ fileId: 'DOC', removed: false, name: 'Budget', parents: ['DIR'] }],
+      async (i, s) => { await i.set('dir', folderEntry('DIR')); await i.set('dir/Budget.md', doc('DOC')); await s.setFileSynced('dir/Budget.md', true); },
+    );
+    await rcs.scan();
+    drive.fileStatus.mockImplementation(async (id: string) =>
+      (id === 'DIR' ? { gone: false, parents: ['REALROOT'], name: 'dir' } : { gone: false, parents: ['DIR'], name: 'Budget' }) as never);
+    const r = await rcs.repair();
+    expect(vault.rename).not.toHaveBeenCalled();
+    expect(r.renamed).toBe(0);
+  });
 });

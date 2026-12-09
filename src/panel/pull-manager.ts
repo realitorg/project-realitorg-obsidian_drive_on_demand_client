@@ -86,14 +86,20 @@ export class PullManager {
     }
   }
 
-  async refreshAllSynced(): Promise<{ pulled: number; conflicts: number }> {
+  async refreshAllSynced(): Promise<{ pulled: number; conflicts: number; failed: number }> {
     let pulled = 0;
     let conflicts = 0;
+    let failed = 0;
     for (const p of this.opts.state.allSynced()) {
-      const r = await this.refreshFile(p);
-      if (r === 'pulled') pulled++;
-      else if (r === 'conflict') conflicts++;
+      try {
+        const r = await this.refreshFile(p);
+        if (r === 'pulled') pulled++;
+        else if (r === 'conflict') conflicts++;
+      } catch (e) {
+        console.error('[gdrive-fod] rafraîchissement sauté', p, e); // un fichier en échec n'arrête pas les autres
+        failed++;
+      }
     }
-    return { pulled, conflicts };
+    return { pulled, conflicts, failed };
   }
 }

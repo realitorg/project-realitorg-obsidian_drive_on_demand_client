@@ -189,8 +189,7 @@ export class DriveOnDemandSettingTab extends PluginSettingTab {
         visible: () => this.connecte,
         construire: (setting) =>
           this.construireActionLongue(setting, t('settings.syncNow'), async (onProgress, token) => {
-            await this.plugin.syncNow(onProgress, token);
-            return t('settings.syncNowDone');
+            return this.plugin.syncNow(onProgress, token);
           }),
       },
       {

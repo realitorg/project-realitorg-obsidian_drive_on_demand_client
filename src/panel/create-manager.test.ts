@@ -32,6 +32,16 @@ describe('CreateManager.handleCreate', () => {
     expect(state.fileState('dir/note.md')).toBe('checked');
   });
 
+  it('copie de conflit : reste sur cet appareil, jamais envoyée', async () => {
+    const index = new MirrorIndex(ad()); await index.load();
+    await index.set('dir', folderEntry('DIR_DRIVE'));
+    const state = new SelectiveSyncState(ad()); await state.load();
+    const drive = driveObj(); const spy = vi.spyOn(drive, 'createFile');
+    const cm = new CreateManager({ index, drive, vault: vaultObj(), state });
+    expect(await cm.handleCreate('dir/note (conflit 2026-01-01_00-00-00).md', false)).toBe('skipped');
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it('skip un fichier hors zone synchronisée', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     const state = new SelectiveSyncState(ad()); await state.load();

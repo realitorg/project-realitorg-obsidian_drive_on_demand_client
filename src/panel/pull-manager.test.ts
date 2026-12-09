@@ -127,7 +127,7 @@ describe('PullManager.refreshFile', () => {
     const { vault } = vaultObj('same'); // local == baseline → intact → b pull propre
     const pm = new PullManager({ vault, drive, index, state });
     const r = await pm.refreshAllSynced();
-    expect(r).toEqual({ pulled: 1, conflicts: 0 }); // a up-to-date (r1==r1), b pulled (r2!=r1, local intact)
+    expect(r).toEqual({ pulled: 1, conflicts: 0, failed: 0 }); // a up-to-date (r1==r1), b pulled (r2!=r1, local intact)
   });
 
   it('refreshFile retélécharge un fichier binaire via readBinary (jamais readText)', async () => {

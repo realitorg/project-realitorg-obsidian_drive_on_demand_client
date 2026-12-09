@@ -59,6 +59,29 @@ export class DriveTreeView extends ItemView {
     super(leaf);
   }
 
+  private conflictsEl?: HTMLElement;
+  private conflictCount = 0;
+  private openConflicts?: () => void;
+
+  /** Entrée « conflits » du header, visible seulement s'il y en a. */
+  setConflicts(count: number, open: () => void): void {
+    this.conflictCount = count;
+    this.openConflicts = open;
+    this.renderConflicts();
+  }
+
+  private renderConflicts(): void {
+    const el = this.conflictsEl;
+    if (!el) return;
+    el.empty();
+    el.toggleClass('is-hidden', this.conflictCount === 0);
+    if (this.conflictCount === 0) return;
+    setIcon(el.createSpan(), 'git-merge');
+    el.createSpan({ text: String(this.conflictCount) });
+    el.setAttr('aria-label', t('conflicts.badge', { count: this.conflictCount }));
+    el.onclick = () => this.openConflicts?.();
+  }
+
   getViewType(): string {
     return VIEW_TYPE;
   }
@@ -103,6 +126,9 @@ export class DriveTreeView extends ItemView {
     } catch (e) {
       console.error('[gdrive-fod] décoration du header échouée (non bloquant)', e);
     }
+    this.conflictsEl = header.createSpan({ cls: 'gdrive-fod-conflicts-entry' });
+    this.conflictsEl.setAttr('role', 'button');
+    this.renderConflicts();
     void this.loadAccountEmail();
     await this.render();          // affichage instantané (cache si disponible)
     void this.revalidate();       // en arrière-plan : rafraîchit la racine si en ligne

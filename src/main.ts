@@ -34,6 +34,8 @@ import { PullManager } from './panel/pull-manager';
 import { CreateManager } from './panel/create-manager';
 import { DriveOnDemandSettingTab } from './settings-tab';
 import { t } from './i18n';
+import { ConflictResolver, findConflicts } from './panel/conflicts';
+import { ConflictsModal } from './panel/conflicts-modal';
 
 const BROKER = 'https://obsidian-drive-on-demand-server.real-it.org';
 const CLIENT_ID = '509417959184-8l37q9bk12kp7t5kbj8s0ar516dr8unb.apps.googleusercontent.com'; // public (pas le secret)
@@ -65,7 +67,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
   private vaultSettings!: VaultSettingsSync;
   private workingRootId!: () => string;
   /** Sync manuelle complète déclenchée depuis les réglages (« Synchroniser maintenant »). */
-  private refreshAllFn!: (onProgress?: VsProgress, token?: CancelToken) => Promise<void>;
+  private refreshAllFn!: (onProgress?: VsProgress, token?: CancelToken) => Promise<string>;
 
   async onload(): Promise<void> {
     // Le dossier de configuration n'est pas forcément `.obsidian` : on prend celui du vault.
@@ -156,11 +158,15 @@ export default class GoogleDriveFodPlugin extends Plugin {
     statusEl.addClass('gdrive-fod-status');
     let syncing = false;
     let online = typeof navigator !== 'undefined' ? navigator.onLine : true;
-    let lastKind: 'busy' | 'ok' | 'error' | null = null;
+    let lastKind: string | null = null;
+    let conflictCount = 0;
+    let openConflicts: () => void = () => {};
+    statusEl.addClass('is-clickable');
+    statusEl.onclick = () => openConflicts();
     const renderStatus = () => {
       const kind: 'busy' | 'ok' | 'error' = syncing ? 'busy' : online ? 'ok' : 'error';
-      if (kind === lastKind) return; // évite le clignotement au poll
-      lastKind = kind;
+      if (`${kind}${conflictCount}` === lastKind) return; // évite le clignotement au poll
+      lastKind = `${kind}${conflictCount}`;
       statusEl.empty();
       statusEl.removeClasses(['is-ok', 'is-error', 'is-busy']);
       const icon = kind === 'busy' ? 'refresh-cw' : kind === 'error' ? 'cloud-off' : 'cloud';
@@ -168,6 +174,10 @@ export default class GoogleDriveFodPlugin extends Plugin {
       setIcon(statusEl, icon);
       statusEl.addClass(kind === 'busy' ? 'is-busy' : kind === 'error' ? 'is-error' : 'is-ok');
       statusEl.setAttr('aria-label', t(labelKey));
+      if (conflictCount > 0) {
+        statusEl.createSpan({ cls: 'gdrive-fod-status-count', text: String(conflictCount) });
+        statusEl.setAttr('aria-label', t('conflicts.badge', { count: conflictCount }));
+      }
     };
     const setSyncing = (v: boolean) => { syncing = v; renderStatus(); };
     const setOnline = (v: boolean) => { online = v; renderStatus(); };
@@ -281,6 +291,49 @@ export default class GoogleDriveFodPlugin extends Plugin {
       }
     });
     this.app.workspace.onLayoutReady(() => scheduler.start());
+
+    // Conflits : copies « (conflit …) » laissées à côté des notes, à trancher depuis l'app.
+    const listConflicts = () => findConflicts(this.app.vault.getFiles().map((f) => toNfc(f.path)));
+    let conflictTimer: number | undefined;
+    const updateConflicts = () => {
+      conflictCount = listConflicts().length;
+      renderStatus();
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+        const v = leaf.view;
+        if (v instanceof DriveTreeView) v.setConflicts(conflictCount, () => openConflicts());
+      }
+    };
+    const scheduleConflicts = () => {
+      window.clearTimeout(conflictTimer);
+      conflictTimer = window.setTimeout(updateConflicts, 500);
+    };
+    this.register(() => window.clearTimeout(conflictTimer));
+    const resolver = new ConflictResolver({
+      readText: (p) => vaultOps.readText(p),
+      writeText: (p, d) => vaultOps.writeText(p, d),
+      exists: (p) => vaultOps.exists(p),
+      rename: (o, n) => vaultOps.rename(o, n),
+      trash: async (p) => {
+        const f = this.app.vault.getAbstractFileByPath(p);
+        if (f) await this.app.fileManager.trashFile(f); // selon la préférence de suppression ; relayé au drive si la copie y était
+      },
+      push: (p) => push.flush(p),
+    });
+    openConflicts = () => new ConflictsModal(this.app, {
+      list: listConflicts,
+      readText: (p) => vaultOps.readText(p),
+      resolver,
+      repair: () => this.syncNow(),
+      openNote: (p) => void this.app.workspace.openLinkText(p, '', false),
+    }).open();
+    this.addCommand({ id: 'open-conflicts', name: t('command.openConflicts'), callback: () => openConflicts() });
+    this.app.workspace.onLayoutReady(() => {
+      updateConflicts();
+      this.registerEvent(this.app.vault.on('create', scheduleConflicts));
+      this.registerEvent(this.app.vault.on('delete', scheduleConflicts));
+      this.registerEvent(this.app.vault.on('rename', scheduleConflicts));
+      this.registerEvent(this.app.workspace.on('layout-change', scheduleConflicts)); // panneau ouvert
+    });
 
     // Bouton « synchroniser cette note » dans l'en-tête de chaque note ouverte (mobile inclus).
     this.registerEvent(
@@ -396,30 +449,42 @@ export default class GoogleDriveFodPlugin extends Plugin {
       window.open(url, '_blank');
     };
 
-    // « Synchroniser maintenant » (réglages) : rafraîchit les fichiers synchronisés puis
-    // re-scanne les dossiers « complets » pour découvrir les nouveaux fichiers ajoutés côté
-    // Drive — sûr et idempotent (applyFolderSync ne touche jamais un fichier déjà présent).
-    this.refreshAllFn = async (onProgress?: VsProgress, token?: CancelToken) => {
-      const r = await pull.refreshAllSynced();
-      const allFull = syncState.allFullFolders();
-      const topLevelFull = allFull.filter(
-        (p) => !allFull.some((other) => other !== p && p.startsWith(`${other}/`)),
-      );
-      const allFailed: string[] = [];
-      let doneFolders = 0;
-      onProgress?.(0, topLevelFull.length);
-      for (const folderPath of topLevelFull) {
+    // « Réparer » (réglages et liste des conflits) : confronte tout au drive, en une passe.
+    // Chaque étape saute ce qui échoue et le compte, rien ne bloque la suite.
+    this.refreshAllFn = async (onProgress?: VsProgress, token?: CancelToken): Promise<string> => {
+      setStatus('busy');
+      try {
+        await push.flushDebounced();
+        await push.pushDirty(); // modifications locales jamais envoyées
+        await push.flushPending();
         token?.throwIfCancelled();
-        try {
-          allFailed.push(...await resyncFolder(folderPath));
-        } catch (e) {
-          console.error('[gdrive-fod] échec re-scan dossier', folderPath, e);
+        const rep = await remoteSync.repair(onProgress); // supprimés, renommés, déplacés
+        token?.throwIfCancelled();
+        const r = await pull.refreshAllSynced(); // contenus
+        const allFull = syncState.allFullFolders();
+        const topLevelFull = allFull.filter(
+          (p) => !allFull.some((other) => other !== p && p.startsWith(`${other}/`)),
+        );
+        const allFailed: string[] = [];
+        for (const folderPath of topLevelFull) {
+          token?.throwIfCancelled();
+          try {
+            allFailed.push(...await resyncFolder(folderPath)); // nouveautés des dossiers complets
+          } catch (e) {
+            console.error('[gdrive-fod] échec re-scan dossier', folderPath, e);
+            allFailed.push(folderPath);
+          }
         }
-        doneFolders++;
-        onProgress?.(doneFolders, topLevelFull.length);
+        refreshPanels();
+        conflictCount = listConflicts().length;
+        renderStatus();
+        return t('settings.repairDone', {
+          renamed: rep.renamed, removed: rep.removed, pulled: r.pulled,
+          conflicts: conflictCount, failed: rep.failed + r.failed + allFailed.length,
+        });
+      } finally {
+        setStatus('ok');
       }
-      if (r.conflicts > 0) new Notice(t('main.refreshSummary', { pulled: r.pulled, conflicts: r.conflicts }));
-      if (allFailed.length > 0) new Notice(t('panel.someFilesFailed', { count: allFailed.length }));
     };
 
     this.settingTab = new DriveOnDemandSettingTab(this.app, this);
@@ -581,8 +646,8 @@ export default class GoogleDriveFodPlugin extends Plugin {
     return this.activateDriveView();
   }
 
-  /** Synchronisation manuelle complète (« Synchroniser maintenant »). */
-  syncNow(onProgress?: VsProgress, token?: CancelToken): Promise<void> {
+  /** Réparation complète de la synchronisation ; renvoie le résumé à afficher. */
+  syncNow(onProgress?: VsProgress, token?: CancelToken): Promise<string> {
     return this.refreshAllFn(onProgress, token);
   }
 

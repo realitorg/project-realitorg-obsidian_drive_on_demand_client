@@ -325,3 +325,52 @@
 .gdrive-fod-dot[data-state="local"] { color: var(--text-faint); }
 .gdrive-fod-dot[data-state="local"] circle { stroke-dasharray: 2.4 1.9; }
 .gdrive-fod-check.gdrive-fod-upload { line-height: 1; }
+
+/* Conflits */
+.gdrive-fod-status.is-clickable { cursor: pointer; }
+.gdrive-fod-status-count {
+  margin-left: 2px;
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  color: var(--text-warning, var(--color-orange));
+}
+.gdrive-fod-conflicts-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: var(--radius-s);
+  color: var(--text-warning, var(--color-orange));
+  font-size: var(--font-ui-smaller);
+  cursor: pointer;
+}
+.gdrive-fod-conflicts-entry.is-hidden { display: none; }
+.gdrive-fod-conflicts-entry .svg-icon { width: 14px; height: 14px; }
+.gdrive-fod-conflicts-list { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.gdrive-fod-conflict-row {
+  padding: 8px 10px;
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+  cursor: pointer;
+}
+.gdrive-fod-conflict-row:hover { background: var(--background-modifier-hover); }
+.gdrive-fod-conflict-name { font-weight: var(--font-semibold); word-break: break-word; }
+.gdrive-fod-conflict-meta { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.gdrive-fod-conflicts-empty { color: var(--text-muted); }
+.gdrive-fod-diff-legend { display: flex; gap: 12px; margin-bottom: 6px; font-size: var(--font-ui-smaller); }
+.gdrive-fod-diff-legend span { padding: 1px 6px; border-radius: var(--radius-s); }
+.gdrive-fod-diff {
+  max-height: 55vh;
+  overflow: auto;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+}
+.gdrive-fod-diff-line { padding: 0 6px; white-space: pre-wrap; word-break: break-word; }
+.gdrive-fod-diff-local, .gdrive-fod-diff-line.is-local { background: rgba(var(--color-green-rgb), 0.18); }
+.gdrive-fod-diff-remote, .gdrive-fod-diff-line.is-remote { background: rgba(var(--color-blue-rgb), 0.18); }
+.gdrive-fod-diff-line.is-same { color: var(--text-muted); }
+.gdrive-fod-conflict-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.gdrive-fod-conflict-actions button { flex: 1 1 45%; }
