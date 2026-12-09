@@ -4,6 +4,8 @@ interface SchedulerPull {
 }
 interface SchedulerPush {
   flushPending(): Promise<void>;
+  /** Envoie les modifications locales qu'aucun événement n'a signalées. */
+  pushDirty?(): Promise<void>;
 }
 
 export interface SyncSchedulerOptions {
@@ -31,23 +33,35 @@ export class SyncScheduler {
   private running = false;
   private ticks = 0;
   private timer?: number;
+  /** Tick forcé demandé pendant qu'un autre tournait ou hors ligne : fait au suivant. */
+  private forcePending = false;
 
   constructor(private opts: SyncSchedulerOptions) {}
 
   /** `forceFullScan` : balayage complet tout de suite (retour dans l'app), sans attendre
    *  son tour. */
   async tick(forceFullScan = false): Promise<void> {
+    if (forceFullScan) this.forcePending = true;
     if (this.running || !this.opts.isOnline()) return;
     this.running = true;
+    const force = this.forcePending;
+    this.forcePending = false;
     try {
+      this.ticks++;
       await this.opts.push.flushPending(); // local → Drive (rattrapage hors-ligne)
       for (const path of this.opts.getOpenPaths()) {
-        if (this.opts.isSynced(path)) await this.opts.pull.refreshFile(path);
+        if (!this.opts.isSynced(path)) continue;
+        try {
+          await this.opts.pull.refreshFile(path);
+        } catch (e) {
+          this.opts.onError?.(e); // une note en échec ne bloque ni les autres ni le balayage
+        }
       }
+      // départ et retour dans l'app : rattrape les modifs locales sans événement
+      if (force || this.ticks === 1) await this.opts.push.pushDirty?.();
       // balayage complet : dès le 1er tick (établit le point de référence), puis périodiquement
-      this.ticks++;
       const every = this.opts.fullScanEvery ?? 12;
-      if (this.opts.fullScan && (forceFullScan || this.ticks === 1 || this.ticks % every === 0)) {
+      if (this.opts.fullScan && (force || this.ticks === 1 || this.ticks % every === 0)) {
         await this.opts.fullScan();
       }
     } catch (e) {

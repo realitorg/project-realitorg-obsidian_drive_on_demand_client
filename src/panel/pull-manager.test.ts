@@ -31,7 +31,7 @@ describe('PullManager.refreshFile', () => {
     const updateText = vi.spyOn(drive, 'updateText').mockResolvedValue('r3');
     const { vault, writes } = vaultObj('edit local');
     const pm = new PullManager({ vault, drive, index, state, now: () => 'L', ...over });
-    return { pm, index, writes, updateText, getRevision };
+    return { pm, index, writes, updateText, getRevision, drive };
   }
 
   it('modifs locales en attente d envoi → pas de rafraîchissement (l envoi s en charge)', async () => {
@@ -157,5 +157,13 @@ describe('PullManager.refreshFile', () => {
     const pm = new PullManager({ vault: vaultObj('x').vault, drive, index, state });
     expect(await pm.refreshFile('Doc.md')).toBe('up-to-date');
     expect(getRevisionSpy).not.toHaveBeenCalled();
+  });
+
+  it('erreur en cours de rafraîchissement : le témoin ne reste pas en spinner', async () => {
+    const statuses: string[] = [];
+    const { pm, drive } = await edited('distant', { onStatus: (k: string) => statuses.push(k) });
+    vi.spyOn(drive, 'readText').mockRejectedValue(new Error('Drive readText 500'));
+    await expect(pm.refreshFile('n.md')).rejects.toThrow('500');
+    expect(statuses).toEqual(['busy', 'ok']);
   });
 });

@@ -211,4 +211,18 @@ describe('PushManager', () => {
     await pm.flush('Doc.md');
     expect(readTextSpy).not.toHaveBeenCalled();
   });
+
+  it('pushDirty : envoie une modif locale sans événement, jamais un fichier non téléchargé ni inchangé', async () => {
+    const index = new MirrorIndex(ad()); await index.load();
+    await index.set('modifie.md', ENTRY({ driveId: 'M', syncedHash: hashContent('base') }));
+    await index.set('inchange.md', ENTRY({ driveId: 'I', syncedHash: hashContent('nouveau') }));
+    await index.set('stub.md', ENTRY({ driveId: 'S', hydrated: false }));
+    const state = new SelectiveSyncState(ad()); await state.load();
+    for (const p of ['modifie.md', 'inchange.md', 'stub.md']) await state.setFileSynced(p, true);
+    const { drive, calls } = driveSpy();
+    const pm = new PushManager({ vault: vaultReturning('nouveau'), drive, index, state });
+    await pm.pushDirty();
+    expect(calls).toEqual([{ id: 'M', content: 'nouveau' }]);
+    expect(index.get('modifie.md')?.syncedHash).toBe(hashContent('nouveau'));
+  });
 });

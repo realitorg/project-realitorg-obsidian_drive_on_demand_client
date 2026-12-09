@@ -234,4 +234,42 @@ describe('RemoteChangeSync', () => {
     await rcs.scan();
     expect(resyncFullFolder).toHaveBeenCalledWith('');
   });
+
+  it('un changement qui échoue est sauté : les suivants passent et le jeton avance', async () => {
+    const { rcs, pull, raw } = await setup(
+      [{ fileId: 'A', removed: false, name: 'a.md', parents: ['REALROOT'] }, { fileId: 'B', removed: false, name: 'b.md', parents: ['REALROOT'] }],
+      async (i, s) => {
+        await i.set('a.md', fileEntry('A')); await s.setFileSynced('a.md', true);
+        await i.set('b.md', fileEntry('B')); await s.setFileSynced('b.md', true);
+      },
+    );
+    pull.refreshFile.mockImplementationOnce(async () => { throw new Error('Drive readText 500'); });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await rcs.scan();
+    spy.mockRestore();
+    expect(pull.refreshFile).toHaveBeenCalledWith('b.md');
+    expect(raw.changesToken).toBe('NEXT');
+  });
+
+  it('plusieurs pages : jeton enregistré après chaque page, une page en échec ne perd pas les précédentes', async () => {
+    const { rcs, pull, raw, drive } = await setup([], async (i, s) => {
+      await i.set('a.md', fileEntry('A')); await s.setFileSynced('a.md', true);
+    });
+    drive.listChanges
+      .mockImplementationOnce(async () => ({ changes: [{ fileId: 'A', removed: false, name: 'a.md', parents: ['REALROOT'] }], nextPageToken: 'P2' }) as never)
+      .mockImplementationOnce(async () => { throw new Error('Drive changes 503'); });
+    await expect(rcs.scan()).rejects.toThrow('503');
+    expect(pull.refreshFile).toHaveBeenCalledWith('a.md');
+    expect(raw.changesToken).toBe('P2');
+  });
+
+  it('connexion perdue en pleine page : balayage interrompu, jeton non avancé (page refaite)', async () => {
+    const { rcs, pull, raw } = await setup(
+      [{ fileId: 'A', removed: false, name: 'a.md', parents: ['REALROOT'] }],
+      async (i, s) => { await i.set('a.md', fileEntry('A')); await s.setFileSynced('a.md', true); },
+    );
+    pull.refreshFile.mockImplementationOnce(async () => { throw new Error('net::ERR_INTERNET_DISCONNECTED'); });
+    await expect(rcs.scan()).rejects.toThrow('DISCONNECTED');
+    expect(raw.changesToken).toBe('CUR');
+  });
 });

@@ -1,4 +1,7 @@
 import { requestUrl } from 'obsidian';
+import { withTimeout } from './util/timeout';
+
+const REQUEST_TIMEOUT_MS = 60_000;
 
 export interface HttpRequest {
   url: string;
@@ -19,13 +22,17 @@ export type HttpFn = (req: HttpRequest) => Promise<HttpResponse>;
 /** Transport basé sur requestUrl d'Obsidian (contourne le CORS de la webview mobile).
  *  throw: false => on lit le status nous-mêmes au lieu de lever sur 4xx/5xx. */
 export const obsidianHttp: HttpFn = async (req) => {
-  const res = await requestUrl({
-    url: req.url,
-    method: req.method ?? 'GET',
-    headers: req.headers,
-    body: req.body,
-    throw: false,
-  });
+  const res = await withTimeout(
+    requestUrl({
+      url: req.url,
+      method: req.method ?? 'GET',
+      headers: req.headers,
+      body: req.body,
+      throw: false,
+    }),
+    REQUEST_TIMEOUT_MS,
+    `${req.method ?? 'GET'} ${req.url.split('?')[0]}`,
+  );
   return {
     status: res.status,
     arrayBuffer: res.arrayBuffer,

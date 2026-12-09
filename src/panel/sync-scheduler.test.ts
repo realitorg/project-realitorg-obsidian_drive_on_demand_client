@@ -70,4 +70,40 @@ describe('SyncScheduler', () => {
     await expect(scheduler.tick()).resolves.toBeUndefined();
     expect(errors.length).toBe(1);
   });
+
+  it('tick forcé demandé pendant un tick en cours : fait juste après, pas perdu', async () => {
+    let release!: () => void;
+    const flushPending = vi.fn()
+      .mockImplementationOnce(() => new Promise<void>((r) => { release = r; }))
+      .mockImplementation(async () => {});
+    const pushDirty = vi.fn(async () => {});
+    const fullScan = vi.fn(async () => {});
+    const scheduler = new SyncScheduler({
+      pull: { refreshFile: vi.fn() }, push: { flushPending, pushDirty },
+      getOpenPaths: () => [], isSynced: () => true, isOnline: () => true, fullScan, fullScanEvery: 12,
+    });
+    const first = scheduler.tick();
+    await Promise.resolve();
+    await scheduler.tick(true); // ignoré : un tick tourne
+    release();
+    await first;
+    expect(fullScan).toHaveBeenCalledTimes(1);
+    await scheduler.tick(); // tick ordinaire suivant : porte le forçage en attente
+    expect(fullScan).toHaveBeenCalledTimes(2);
+    expect(pushDirty).toHaveBeenCalledTimes(2);
+  });
+
+  it('une note ouverte en échec ne bloque ni les autres ni le balayage', async () => {
+    const fullScan = vi.fn(async () => {});
+    const refreshFile = vi.fn()
+      .mockImplementationOnce(async () => { throw new Error('Drive getRevision 404'); })
+      .mockImplementation(async () => 'pulled');
+    const scheduler = new SyncScheduler({
+      pull: { refreshFile }, push: { flushPending: vi.fn(async () => {}) },
+      getOpenPaths: () => ['mort.md', 'vivant.md'], isSynced: () => true, isOnline: () => true, fullScan,
+    });
+    await scheduler.tick();
+    expect(refreshFile).toHaveBeenCalledWith('vivant.md');
+    expect(fullScan).toHaveBeenCalledTimes(1);
+  });
 });

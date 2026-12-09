@@ -111,6 +111,24 @@ export class PushManager {
     }
   }
 
+  /** Envoie les fichiers synchronisés dont le contenu local diffère de la dernière sync
+   *  sans qu'aucun envoi ne soit prévu : modifiés juste avant que l'app soit suspendue ou
+   *  fermée (le délai de 2 s meurt avec elle, aucun événement ne le signalera plus). */
+  async pushDirty(): Promise<void> {
+    for (const path of this.opts.state.allSynced()) {
+      const entry = this.opts.index.get(path);
+      // jamais un fichier non téléchargé (son contenu local n'est pas le sien) ni déjà en attente
+      if (!entry || entry.isFolder || !entry.hydrated || !entry.syncedHash || this.hasPending(path)) continue;
+      if (isGoogleNative(entry.mimeType) || !isText(entry.mimeType, path)) continue;
+      try {
+        if (!(await this.opts.vault.exists(path))) continue;
+        await this.flush(path); // compare lui-même le contenu, ne fait rien s'il est inchangé
+      } catch {
+        // reste au livret, re-tenté au prochain tick
+      }
+    }
+  }
+
   /** Re-tente tous les push en attente (livret). Appelé par le planificateur au retour
    *  en ligne / à chaque tick. Un échec laisse l'entrée dans le livret pour le tick suivant. */
   async flushPending(): Promise<void> {

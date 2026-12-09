@@ -4,6 +4,7 @@ import { reindexPaths, untrackPaths } from '../mirror/reindex';
 import { MASS_DELETE_THRESHOLD, topLevel } from './delete-relay';
 import { isIgnored } from '../mirror/tree-mirror';
 import { toNfc } from '../util/nfc';
+import { isNetworkError } from '../util/network-error';
 import type { PersistAdapter } from '../auth/token-store';
 
 interface RemoteDrive {
@@ -91,19 +92,25 @@ export class RemoteChangeSync {
     }
     const rootMappingId = await this.rootMapping();
 
-    const changes: { fileId: string; removed: boolean; name?: string; parents?: string[] }[] = [];
+    // Page par page, jeton enregistré après chaque page : un changement qui échoue est
+    // journalisé et sauté, il ne bloque plus tous les balayages suivants.
     let pageToken: string | undefined = this.token;
-    let newToken = this.token;
+    let any = false;
     while (pageToken) {
       const r = await this.opts.drive.listChanges(pageToken);
-      changes.push(...r.changes);
-      if (r.nextPageToken) pageToken = r.nextPageToken;
-      else {
-        newToken = r.newStartPageToken ?? newToken;
-        pageToken = undefined;
-      }
+      if (r.changes.length > 0) any = true;
+      await this.applyChanges(r.changes, rootMappingId);
+      const next = r.nextPageToken ?? r.newStartPageToken;
+      if (next && next !== this.token) await this.saveToken(next);
+      pageToken = r.nextPageToken;
     }
+    if (any) this.opts.onRemoteChanges?.();
+  }
 
+  private async applyChanges(
+    changes: { fileId: string; removed: boolean; name?: string; parents?: string[] }[],
+    rootMappingId: string,
+  ): Promise<void> {
     const byId = new Map<string, string>(); // driveId → chemin local (fichiers ET dossiers)
     for (const p of this.opts.index.paths()) {
       const e = this.opts.index.get(p);
@@ -113,43 +120,60 @@ export class RemoteChangeSync {
     const resyncFolders = new Set<string>(); // dossiers full-sync ayant reçu un nouveau fichier
     const removed: string[] = [];
     for (const c of changes) {
-      const curPath = byId.get(c.fileId);
-      if (!curPath) {
-        // Nouveau fichier / non suivi. On ne le matérialise QUE si son dossier parent est
-        // synchronisé en entier (full) — sinon la sync reste sélective (ignoré, comme avant).
-        if (!c.removed) {
-          const parentPath = this.resolveParentPath(c, rootMappingId, byId);
-          if (parentPath !== undefined && this.opts.state.isUnderFullFolder(parentPath)) {
-            resyncFolders.add(parentPath);
-          }
-        }
-        continue;
-      }
-      if (c.removed) {
-        removed.push(curPath);
-        continue;
-      }
-      const entry = this.opts.index.get(curPath);
-      if (!entry) continue;
-
-      const newPath = this.computeNewPath(curPath, c, rootMappingId, byId);
-      if (newPath !== curPath && !isIgnored(newPath)) {
-        await this.opts.vault.rename(curPath, newPath); // renommé/déplacé sur Drive → en local
-        await reindexPaths(this.opts.index, this.opts.state, curPath, newPath);
-        this.opts.onRename?.(curPath, newPath);
-        if (!entry.isFolder) await this.opts.pull.refreshFile(newPath);
-      } else if (!entry.isFolder) {
-        await this.opts.pull.refreshFile(curPath); // contenu éventuellement modifié
+      try {
+        await this.applyChange(c, rootMappingId, byId, resyncFolders, removed);
+      } catch (e) {
+        // connexion perdue : page refaite au prochain balayage (jeton non avancé)
+        if (isNetworkError(e) && !String(e).includes('délai dépassé')) throw e;
+        console.error('[gdrive-fod] changement distant ignoré', c.fileId, e);
       }
     }
 
-    await this.applyRemovals(topLevel(removed));
+    try {
+      await this.applyRemovals(topLevel(removed));
+    } catch (e) {
+      console.error('[gdrive-fod] suppressions distantes', e);
+    }
 
     // Matérialise les nouveaux fichiers des dossiers full-sync touchés (idempotent).
     for (const folderPath of resyncFolders) await this.opts.resyncFullFolder?.(folderPath);
+  }
 
-    if (newToken !== this.token) await this.saveToken(newToken);
-    if (changes.length > 0) this.opts.onRemoteChanges?.();
+  private async applyChange(
+    c: { fileId: string; removed: boolean; name?: string; parents?: string[] },
+    rootMappingId: string,
+    byId: Map<string, string>,
+    resyncFolders: Set<string>,
+    removed: string[],
+  ): Promise<void> {
+    const curPath = byId.get(c.fileId);
+    if (!curPath) {
+      // Nouveau fichier / non suivi. On ne le matérialise QUE si son dossier parent est
+      // synchronisé en entier (full) — sinon la sync reste sélective (ignoré, comme avant).
+      if (!c.removed) {
+        const parentPath = this.resolveParentPath(c, rootMappingId, byId);
+        if (parentPath !== undefined && this.opts.state.isUnderFullFolder(parentPath)) {
+          resyncFolders.add(parentPath);
+        }
+      }
+      return;
+    }
+    if (c.removed) {
+      removed.push(curPath);
+      return;
+    }
+    const entry = this.opts.index.get(curPath);
+    if (!entry) return;
+
+    const newPath = this.computeNewPath(curPath, c, rootMappingId, byId);
+    if (newPath !== curPath && !isIgnored(newPath)) {
+      await this.opts.vault.rename(curPath, newPath); // renommé/déplacé sur Drive → en local
+      await reindexPaths(this.opts.index, this.opts.state, curPath, newPath);
+      this.opts.onRename?.(curPath, newPath);
+      if (!entry.isFolder) await this.opts.pull.refreshFile(newPath);
+    } else if (!entry.isFolder) {
+      await this.opts.pull.refreshFile(curPath); // contenu éventuellement modifié
+    }
   }
 
   /** Éléments encore suivis mais absents de leur dossier sur le drive (supprimés quand le

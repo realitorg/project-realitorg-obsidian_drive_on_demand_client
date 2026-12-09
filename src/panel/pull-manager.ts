@@ -45,46 +45,45 @@ export class PullManager {
     if (!remote.headRevisionId || remote.headRevisionId === entry.headRevisionId) return 'up-to-date';
 
     this.opts.onStatus?.('busy');
+    try {
+      if (!isText(entry.mimeType, path)) {
+        // binaire : pas de push-back donc pas de conflit possible — on retélécharge simplement
+        const buffer = await this.opts.drive.readBinary(entry.driveId);
+        await this.opts.vault.writeBinary(path, buffer);
+        await this.opts.index.setRevision(path, remote.headRevisionId);
+        return 'pulled';
+      }
 
-    if (!isText(entry.mimeType, path)) {
-      // binaire : pas de push-back donc pas de conflit possible — on retélécharge simplement
-      const buffer = await this.opts.drive.readBinary(entry.driveId);
-      await this.opts.vault.writeBinary(path, buffer);
-      await this.opts.index.setRevision(path, remote.headRevisionId);
-      this.opts.onStatus?.('ok');
-      return 'pulled';
+      const local = await this.opts.vault.readText(path);
+      const lh = hashContent(local);
+      const rc = await this.opts.drive.readText(entry.driveId);
+      const rh = hashContent(rc);
+      if (rh === lh || rh === entry.syncedHash) {
+        // Même contenu des deux côtés, ou distant inchangé (seule la révision a bougé) :
+        // on note la révision sans réécrire le fichier ouvert. Une édition locale éventuelle
+        // partira par l'envoi normal.
+        await this.opts.index.setRevision(path, remote.headRevisionId);
+        if (rh === lh) await this.opts.index.setSyncedHash(path, lh);
+        return 'up-to-date';
+      }
+      if (lh === entry.syncedHash) {
+        // pas d'édition locale → prend le distant
+        await this.opts.vault.writeText(path, rc);
+        await this.opts.index.setSyncedHash(path, rh);
+        await this.opts.index.setRevision(path, remote.headRevisionId);
+        return 'pulled';
+      }
+      // les deux ont vraiment changé → copie conflit du distant, on garde le local ET on le pousse
+      const cp = conflictName(path, this.label());
+      await this.opts.vault.writeText(cp, rc);
+      this.opts.onConflict?.(path, cp);
+      const newRev = await this.opts.drive.updateText(entry.driveId, local);
+      if (newRev) await this.opts.index.setRevision(path, newRev);
+      await this.opts.index.setSyncedHash(path, hashContent(local));
+      return 'conflict';
+    } finally {
+      this.opts.onStatus?.('ok'); // jamais de spinner bloqué après une erreur
     }
-
-    const local = await this.opts.vault.readText(path);
-    const lh = hashContent(local);
-    const rc = await this.opts.drive.readText(entry.driveId);
-    const rh = hashContent(rc);
-    if (rh === lh || rh === entry.syncedHash) {
-      // Même contenu des deux côtés, ou distant inchangé (seule la révision a bougé) :
-      // on note la révision sans réécrire le fichier ouvert. Une édition locale éventuelle
-      // partira par l'envoi normal.
-      await this.opts.index.setRevision(path, remote.headRevisionId);
-      if (rh === lh) await this.opts.index.setSyncedHash(path, lh);
-      this.opts.onStatus?.('ok');
-      return 'up-to-date';
-    }
-    if (lh === entry.syncedHash) {
-      // pas d'édition locale → prend le distant
-      await this.opts.vault.writeText(path, rc);
-      await this.opts.index.setSyncedHash(path, rh);
-      await this.opts.index.setRevision(path, remote.headRevisionId);
-      this.opts.onStatus?.('ok');
-      return 'pulled';
-    }
-    // les deux ont vraiment changé → copie conflit du distant, on garde le local ET on le pousse
-    const cp = conflictName(path, this.label());
-    await this.opts.vault.writeText(cp, rc);
-    this.opts.onConflict?.(path, cp);
-    const newRev = await this.opts.drive.updateText(entry.driveId, local);
-    if (newRev) await this.opts.index.setRevision(path, newRev);
-    await this.opts.index.setSyncedHash(path, hashContent(local));
-    this.opts.onStatus?.('ok');
-    return 'conflict';
   }
 
   async refreshAllSynced(): Promise<{ pulled: number; conflicts: number }> {
