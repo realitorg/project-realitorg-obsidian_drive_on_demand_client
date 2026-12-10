@@ -64,6 +64,11 @@ export class Setting {
     cb(dd);
     return this;
   }
+  addToggle(cb: (x: unknown) => unknown): this {
+    const tg = { setValue: () => tg, onChange: () => tg };
+    cb(tg);
+    return this;
+  }
   addText(cb: (x: unknown) => unknown): this {
     const text = {
       setValue: () => text, setPlaceholder: () => text, onChange: () => text,

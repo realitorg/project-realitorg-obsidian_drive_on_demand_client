@@ -15,6 +15,8 @@ function pluginFactice(options: { connecte?: boolean; byo?: { clientId: string; 
     getByoConfig: () => options.byo ?? null,
     byoRedirectUri: () => 'https://exemple/callback-byo',
     getWorkingRootName: () => null,
+    isAutoUpload: () => true,
+    setAutoUpload: async () => {},
   };
 }
 
