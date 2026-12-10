@@ -1,9 +1,9 @@
 import { App, Modal } from 'obsidian';
 import { t } from '../i18n';
 
-/** Petite modale de confirmation (oui/non). Préférée à window.confirm, qui est peu
- *  fiable sur mobile (iOS/Capacitor) — cible principale de ce plugin. Résout `true`
- *  si l'utilisateur confirme, `false` sinon (annulation ou fermeture). */
+/** Small confirmation modal (yes/no). Preferred over window.confirm, which is
+ *  unreliable on mobile (iOS/Capacitor) — the main target of this plugin. Resolves `true`
+ *  if the user confirms, `false` otherwise (cancel or close). */
 export function confirmModal(app: App, message: string, confirmLabel: string): Promise<boolean> {
   return new Promise((resolve) => {
     let decided = false;

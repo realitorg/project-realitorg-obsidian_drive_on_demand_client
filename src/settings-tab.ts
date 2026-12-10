@@ -7,149 +7,149 @@ import { confirmModal } from './panel/confirm-modal';
 
 type Mode = 'default' | 'self-hosted';
 
-/** Un réglage, décrit une seule fois : son nom et sa description alimentent la recherche
- *  des réglages d'Obsidian, `construire` dessine la ligne. */
-type Ligne = {
-  nom: string;
+/** A setting, described once: its name and description feed the search
+ *  of Obsidian's settings, `build` draws the row. */
+type Row = {
+  name: string;
   desc?: string;
-  /** Ligne affichée ou non, réévaluée à chaque rendu (état de connexion, mode choisi…). */
+  /** Whether the row is shown, re-evaluated on each render (connection state, chosen mode…). */
   visible?: () => boolean;
-  construire: (setting: Setting) => void;
+  build: (setting: Setting) => void;
 };
 
-/** Onglet de réglages. Déconnecté → seule la section compte (mode + connexion). Connecté →
- *  ajoute « Synchroniser maintenant », le dossier de travail et les réglages du vault. Les
- *  réglages de mode/identifiants sont STAGÉS : ils ne s'appliquent qu'au clic sur
- *  « Enregistrer » d'une barre façon Discord (visible s'il y a une modification).
+/** Settings tab. Disconnected → only the account section (mode + connection). Connected →
+ *  adds "Sync now", the working folder and the vault settings. The
+ *  mode/credentials settings are STAGED: they only apply on click of
+ *  "Save" in a Discord-style bar (visible when there is a change).
  *
- *  Deux rendus pour un seul jeu de lignes : Obsidian 1.13 et suivants lisent
- *  `getSettingDefinitions()` - les réglages apparaissent alors dans la recherche des
- *  réglages - et les versions antérieures passent par `display()`. */
+ *  Two renderings for a single set of rows: Obsidian 1.13 and later read
+ *  `getSettingDefinitions()` - the settings then appear in the settings
+ *  search - and earlier versions go through `display()`. */
 export class DriveOnDemandSettingTab extends PluginSettingTab {
-  /** Connexion et adresse du compte : lues en asynchrone, gardées ici car les définitions
-   *  sont rendues de façon synchrone. */
-  private connecte = false;
+  /** Connection and account address: read asynchronously, kept here because the definitions
+   *  are rendered synchronously. */
+  private connected = false;
   private email = '';
-  private etatCharge = false;
+  private stateLoaded = false;
 
-  // État stagé : appliqué seulement via la barre « Enregistrer ».
-  private modeChoisi: Mode = 'default';
-  private clientIdSaisi = '';
-  private clientSecretSaisi = '';
+  // Staged state: applied only via the "Save" bar.
+  private chosenMode: Mode = 'default';
+  private enteredClientId = '';
+  private enteredClientSecret = '';
 
   constructor(app: App, private plugin: GoogleDriveFodPlugin) {
     super(app, plugin);
   }
 
-  /** Rendu déclaratif (Obsidian 1.13 et suivants) : `display()` n'est alors pas appelé. */
+  /** Declarative rendering (Obsidian 1.13 and later): `display()` is then not called. */
   getSettingDefinitions(): SettingDefinitionItem[] {
-    // L'état du compte arrive en asynchrone : une fois lu, `update()` relit les définitions.
-    if (!this.etatCharge) void this.chargerEtat().then(() => this.appelerSiPresent('update'));
-    const definition = (ligne: Ligne) => ({
-      name: ligne.nom,
-      desc: ligne.desc,
-      visible: ligne.visible,
-      render: (setting: Setting) => ligne.construire(setting),
+    // The account state arrives asynchronously: once read, `update()` re-reads the definitions.
+    if (!this.stateLoaded) void this.loadState().then(() => this.callIfPresent('update'));
+    const definition = (row: Row) => ({
+      name: row.name,
+      desc: row.desc,
+      visible: row.visible,
+      render: (setting: Setting) => row.build(setting),
     });
     return [
-      ...this.lignesPrincipales().map(definition),
+      ...this.mainRows().map(definition),
       {
         type: 'group' as const,
         heading: t('settings.vaultHeading'),
-        visible: () => this.connecte,
-        items: this.lignesVault().map(definition),
+        visible: () => this.connected,
+        items: this.vaultRows().map(definition),
       },
-      definition(this.ligneEnregistrer()),
+      definition(this.saveRow()),
     ];
   }
 
-  /** Rendu impératif, pour Obsidian antérieur à 1.13. */
+  /** Imperative rendering, for Obsidian before 1.13. */
   display(): void {
-    void this.rendre();
+    void this.renderTab();
   }
 
-  /** Redessine l'onglet (après connexion, déconnexion, changement de dossier…). */
+  /** Redraws the tab (after connection, disconnection, folder change…). */
   refresh(): void {
-    this.etatCharge = false;
-    if (!this.appelerSiPresent('update')) void this.rendre();
+    this.stateLoaded = false;
+    if (!this.callIfPresent('update')) void this.renderTab();
   }
 
-  /** Appelle une méthode de `SettingTab` apparue en 1.13 si l'Obsidian courant l'a.
-   *  Vrai si elle existait. Passe par un type structurel : le plugin déclare 1.7.2, où
-   *  ces méthodes n'existent pas encore. */
-  private appelerSiPresent(nom: 'update' | 'refreshDomState'): boolean {
+  /** Calls a `SettingTab` method introduced in 1.13 if the current Obsidian has it.
+   *  True if it existed. Goes through a structural type: the plugin declares 1.7.2, where
+   *  these methods do not exist yet. */
+  private callIfPresent(name: 'update' | 'refreshDomState'): boolean {
     const tab = this as unknown as Record<string, unknown>;
-    const methode = tab[nom];
-    if (typeof methode !== 'function') return false;
-    (methode as () => void).call(this);
+    const method = tab[name];
+    if (typeof method !== 'function') return false;
+    (method as () => void).call(this);
     return true;
   }
 
-  private async rendre(): Promise<void> {
-    await this.chargerEtat();
+  private async renderTab(): Promise<void> {
+    await this.loadState();
     const { containerEl } = this;
     containerEl.empty();
-    const dessiner = (ligne: Ligne) => {
-      if (ligne.visible && !ligne.visible()) return;
-      const setting = new Setting(containerEl).setName(ligne.nom);
-      if (ligne.desc) setting.setDesc(ligne.desc);
-      ligne.construire(setting);
+    const drawRow = (row: Row) => {
+      if (row.visible && !row.visible()) return;
+      const setting = new Setting(containerEl).setName(row.name);
+      if (row.desc) setting.setDesc(row.desc);
+      row.build(setting);
     };
-    this.lignesPrincipales().forEach(dessiner);
-    if (this.connecte) {
+    this.mainRows().forEach(drawRow);
+    if (this.connected) {
       new Setting(containerEl).setName(t('settings.vaultHeading')).setDesc(t('settings.vaultDesc')).setHeading();
-      this.lignesVault().forEach(dessiner);
+      this.vaultRows().forEach(drawRow);
     }
-    dessiner(this.ligneEnregistrer());
+    drawRow(this.saveRow());
   }
 
-  /** Lit l'état du compte, puis redessine : les définitions, elles, sont synchrones. */
-  private async chargerEtat(): Promise<void> {
-    if (this.etatCharge) return;
-    this.etatCharge = true;
-    this.connecte = await this.plugin.isConnected();
+  /** Reads the account state, then redraws: the definitions, for their part, are synchronous. */
+  private async loadState(): Promise<void> {
+    if (this.stateLoaded) return;
+    this.stateLoaded = true;
+    this.connected = await this.plugin.isConnected();
     this.email = '';
-    if (this.connecte) {
-      try { this.email = (await this.plugin.accountEmail()) ?? ''; } catch { /* hors-ligne */ }
+    if (this.connected) {
+      try { this.email = (await this.plugin.accountEmail()) ?? ''; } catch { /* hors-row */ }
     }
     const byo = this.plugin.getByoConfig();
-    this.modeChoisi = byo ? 'self-hosted' : 'default';
-    this.clientIdSaisi = byo?.clientId ?? '';
-    this.clientSecretSaisi = '';
+    this.chosenMode = byo ? 'self-hosted' : 'default';
+    this.enteredClientId = byo?.clientId ?? '';
+    this.enteredClientSecret = '';
   }
 
-  /** Réévalue les lignes affichées (mode, barre d'enregistrement) sans tout redessiner. */
-  private majAffichage(): void {
-    if (!this.appelerSiPresent('refreshDomState')) void this.rendre();
+  /** Re-evaluates the displayed rows (mode, save bar) without redrawing everything. */
+  private refreshDisplay(): void {
+    if (!this.callIfPresent('refreshDomState')) void this.renderTab();
   }
 
-  private lignesPrincipales(): Ligne[] {
+  private mainRows(): Row[] {
     return [
       {
-        nom: t('settings.accountName'),
+        name: t('settings.accountName'),
         desc: t('settings.accountNotConnected'),
-        construire: (setting) => this.construireCompte(setting),
+        build: (setting) => this.buildAccount(setting),
       },
       {
-        nom: t('settings.modeName'),
-        construire: (setting) => {
+        name: t('settings.modeName'),
+        build: (setting) => {
           setting.addDropdown((dd) =>
             dd
               .addOption('default', t('settings.modeDefault'))
               .addOption('self-hosted', t('settings.modeSelfHosted'))
-              .setValue(this.modeChoisi)
+              .setValue(this.chosenMode)
               .onChange((v) => {
-                this.modeChoisi = v as Mode;
-                this.majAffichage();
+                this.chosenMode = v as Mode;
+                this.refreshDisplay();
               }),
           );
         },
       },
       {
-        nom: t('settings.byoRedirectLabel'),
+        name: t('settings.byoRedirectLabel'),
         desc: t('settings.byoRedirectDesc'),
-        visible: () => this.modeChoisi === 'self-hosted',
-        construire: (setting) => {
+        visible: () => this.chosenMode === 'self-hosted',
+        build: (setting) => {
           setting.setDesc(`${t('settings.selfHostedDesc')} ${t('settings.byoRedirectDesc')}`);
           setting.addText((text) => {
             text.setValue(this.plugin.byoRedirectUri());
@@ -159,52 +159,52 @@ export class DriveOnDemandSettingTab extends PluginSettingTab {
         },
       },
       {
-        nom: t('settings.byoClientId'),
-        visible: () => this.modeChoisi === 'self-hosted',
-        construire: (setting) => {
+        name: t('settings.byoClientId'),
+        visible: () => this.chosenMode === 'self-hosted',
+        build: (setting) => {
           setting.addText((text) =>
-            text.setValue(this.clientIdSaisi).onChange((v) => {
-              this.clientIdSaisi = v;
-              this.majAffichage();
+            text.setValue(this.enteredClientId).onChange((v) => {
+              this.enteredClientId = v;
+              this.refreshDisplay();
             }),
           );
         },
       },
       {
-        nom: t('settings.byoClientSecret'),
-        visible: () => this.modeChoisi === 'self-hosted',
-        construire: (setting) => {
+        name: t('settings.byoClientSecret'),
+        visible: () => this.chosenMode === 'self-hosted',
+        build: (setting) => {
           setting.addText((text) => {
             text.setPlaceholder(this.plugin.getByoConfig() ? '••••••••' : t('settings.byoClientSecretPlaceholder'));
             text.inputEl.type = 'password';
             text.onChange((v) => {
-              this.clientSecretSaisi = v;
-              this.majAffichage();
+              this.enteredClientSecret = v;
+              this.refreshDisplay();
             });
           });
         },
       },
       {
-        nom: t('settings.syncNowName'),
+        name: t('settings.syncNowName'),
         desc: t('settings.syncNowDesc'),
-        visible: () => this.connecte,
-        construire: (setting) =>
-          this.construireActionLongue(setting, t('settings.syncNow'), async (onProgress, token) => {
+        visible: () => this.connected,
+        build: (setting) =>
+          this.buildLongAction(setting, t('settings.syncNow'), async (onProgress, token) => {
             return this.plugin.syncNow(onProgress, token);
           }),
       },
       {
-        nom: t('settings.autoUploadName'),
+        name: t('settings.autoUploadName'),
         desc: t('settings.autoUploadDesc'),
-        visible: () => this.connecte,
-        construire: (setting) => {
+        visible: () => this.connected,
+        build: (setting) => {
           setting.addToggle((tg) => tg.setValue(this.plugin.isAutoUpload()).onChange((v) => void this.plugin.setAutoUpload(v)));
         },
       },
       {
-        nom: t('settings.workingRootName'),
-        visible: () => this.connecte,
-        construire: (setting) => {
+        name: t('settings.workingRootName'),
+        visible: () => this.connected,
+        build: (setting) => {
           setting.setDesc(
             t('settings.workingRootDesc', { current: this.plugin.getWorkingRootName() ?? t('picker.driveRoot') }),
           );
@@ -216,15 +216,15 @@ export class DriveOnDemandSettingTab extends PluginSettingTab {
     ];
   }
 
-  /** Transfert ponctuel du dossier de configuration du vault, dans un sens ou l'autre. */
-  private lignesVault(): Ligne[] {
+  /** One-off transfer of the vault's config folder, in either direction. */
+  private vaultRows(): Row[] {
     return [
       {
-        nom: t('settings.vaultPushName'),
+        name: t('settings.vaultPushName'),
         desc: t('settings.vaultPushDesc'),
-        visible: () => this.connecte,
-        construire: (setting) =>
-          this.construireActionLongue(
+        visible: () => this.connected,
+        build: (setting) =>
+          this.buildLongAction(
             setting,
             t('settings.vaultPush'),
             async (onProgress, token) => {
@@ -235,30 +235,30 @@ export class DriveOnDemandSettingTab extends PluginSettingTab {
           ),
       },
       {
-        nom: t('settings.vaultPullName'),
+        name: t('settings.vaultPullName'),
         desc: t('settings.vaultPullDesc'),
-        visible: () => this.connecte,
-        construire: (setting) =>
-          this.construireActionLongue(
+        visible: () => this.connected,
+        build: (setting) =>
+          this.buildLongAction(
             setting,
             t('settings.vaultPull'),
             async (onProgress, token) => {
               const r = await this.plugin.pullVaultSettings(onProgress, token);
               return r === 'absent' ? t('settings.vaultPullAbsent') : t('settings.vaultPullDone', { pulled: r.pulled });
             },
-            t('settings.vaultPullConfirm'), // confirmation AVANT : le tirage écrase le local
+            t('settings.vaultPullConfirm'), // confirmation BEFORE: pulling overwrites the local copy
           ),
       },
     ];
   }
 
-  /** Barre « modifications non enregistrées », collée en bas et affichée seulement si le
-   *  mode ou les identifiants ont changé. */
-  private ligneEnregistrer(): Ligne {
+  /** "Unsaved changes" bar, stuck to the bottom and shown only if the
+   *  mode or the credentials changed. */
+  private saveRow(): Row {
     return {
-      nom: t('settings.unsaved'),
+      name: t('settings.unsaved'),
       visible: () => this.modifie(),
-      construire: (setting) => {
+      build: (setting) => {
         setting.settingEl.addClass('dod-save-bar');
         setting.addButton((b) =>
           b.setButtonText(t('settings.save')).setCta().onClick(() => void this.enregistrer()),
@@ -267,37 +267,37 @@ export class DriveOnDemandSettingTab extends PluginSettingTab {
     };
   }
 
-  /** Vrai si le mode ou les identifiants saisis diffèrent de ce qui est enregistré. */
+  /** True if the entered mode or credentials differ from what is saved. */
   private modifie(): boolean {
     const existant = this.plugin.getByoConfig();
     const modeEnregistre: Mode = existant ? 'self-hosted' : 'default';
-    if (this.modeChoisi !== modeEnregistre) return true;
-    if (this.modeChoisi === 'self-hosted') {
-      if (this.clientIdSaisi.trim() !== (existant?.clientId ?? '')) return true;
-      if (this.clientSecretSaisi.trim() !== '') return true;
+    if (this.chosenMode !== modeEnregistre) return true;
+    if (this.chosenMode === 'self-hosted') {
+      if (this.enteredClientId.trim() !== (existant?.clientId ?? '')) return true;
+      if (this.enteredClientSecret.trim() !== '') return true;
     }
     return false;
   }
 
   private async enregistrer(): Promise<void> {
     const existant = this.plugin.getByoConfig();
-    if (this.modeChoisi === 'self-hosted') {
-      // Secret laissé vide = on conserve l'existant.
-      const secret = this.clientSecretSaisi.trim() || existant?.clientSecret || '';
-      if (!this.clientIdSaisi.trim() || !secret) {
+    if (this.chosenMode === 'self-hosted') {
+      // Secret left empty = keep the existing one.
+      const secret = this.enteredClientSecret.trim() || existant?.clientSecret || '';
+      if (!this.enteredClientId.trim() || !secret) {
         new Notice(t('settings.byoMissing'));
         return;
       }
-      await this.plugin.setByoConfig({ clientId: this.clientIdSaisi.trim(), clientSecret: secret });
+      await this.plugin.setByoConfig({ clientId: this.enteredClientId.trim(), clientSecret: secret });
     } else if (existant) {
-      await this.plugin.clearByoConfig(); // retour au mode par défaut
+      await this.plugin.clearByoConfig(); // back to the default mode
     }
     new Notice(t('settings.saved'));
     this.refresh();
   }
 
-  private construireCompte(setting: Setting): void {
-    if (!this.connecte) {
+  private buildAccount(setting: Setting): void {
+    if (!this.connected) {
       setting.setDesc(t('settings.accountNotConnected')).addButton((b) =>
         b.setButtonText(t('settings.connect')).setCta().onClick(() => {
           this.plugin.startAuth();
@@ -317,9 +317,9 @@ export class DriveOnDemandSettingTab extends PluginSettingTab {
       );
   }
 
-  /** Action longue : le bouton affiche la progression en %, et un bouton « Annuler »
-   *  n'apparaît que pendant l'exécution. */
-  private construireActionLongue(
+  /** Long action: the button shows progress in %, and a "Cancel" button
+   *  only appears during execution. */
+  private buildLongAction(
     setting: Setting,
     label: string,
     run: (onProgress: (done: number, total: number) => void, token: CancelToken) => Promise<string>,
@@ -351,7 +351,7 @@ export class DriveOnDemandSettingTab extends PluginSettingTab {
     setting.addButton((b) => {
       cancelBtn = b;
       b.setButtonText(t('settings.cancel')).onClick(() => token?.cancel());
-      // Classe que pose `setWarning` : `setDestructive`, son remplaçant, n'existe qu'à partir de 1.13.
+      // Class set by `setWarning`: `setDestructive`, its replacement, only exists from 1.13.
       b.buttonEl.addClass('mod-warning');
       b.buttonEl.hide();
     });

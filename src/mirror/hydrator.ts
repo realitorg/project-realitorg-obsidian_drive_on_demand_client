@@ -34,8 +34,8 @@ export class Hydrator {
       await this.vault.writeText(path, content);
       await this.index.setSyncedHash(path, hashContent(content));
     } else {
-      // binaire (PDF, image, etc.) : téléchargé tel quel ; son MD5 sert de base pour
-      // savoir s'il a été modifié ici.
+      // binary (PDF, image, etc.): downloaded as is; its MD5 serves as the baseline to
+      // know whether it was modified here.
       const buffer = await this.drive.readBinary(e.driveId);
       await this.vault.writeBinary(path, buffer);
       await this.index.setMd5(path, md5(buffer));

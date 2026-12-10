@@ -5,8 +5,8 @@ export interface ConsentUrlOptions {
   state: string;
 }
 
-/** URL du consentement OAuth Google. `access_type=offline` + `prompt=consent`
- *  garantissent l'émission d'un refresh_token. */
+/** Google OAuth consent URL. `access_type=offline` + `prompt=consent`
+ *  guarantee that a refresh_token is issued. */
 export function buildConsentUrl(opts: ConsentUrlOptions): string {
   const params = new URLSearchParams({
     client_id: opts.clientId,

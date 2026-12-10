@@ -19,8 +19,8 @@ export interface HttpResponse {
 
 export type HttpFn = (req: HttpRequest) => Promise<HttpResponse>;
 
-/** Transport basé sur requestUrl d'Obsidian (contourne le CORS de la webview mobile).
- *  throw: false => on lit le status nous-mêmes au lieu de lever sur 4xx/5xx. */
+/** Transport based on Obsidian's requestUrl (bypasses the CORS of the mobile webview).
+ *  throw: false => we read the status ourselves instead of throwing on 4xx/5xx. */
 export const obsidianHttp: HttpFn = async (req) => {
   const res = await withTimeout(
     requestUrl({

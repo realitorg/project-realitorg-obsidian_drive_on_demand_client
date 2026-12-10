@@ -3,7 +3,7 @@ import { errorText } from '../util/error-text';
 import { ItemView, WorkspaceLeaf, Notice, setIcon } from 'obsidian';
 import { statusLine, type SyncStatusStore } from './sync-status';
 
-/** Ce que le panneau montre et déclenche autour de la synchronisation (fourni par le plugin). */
+/** What the panel shows and triggers around synchronization (provided by the plugin). */
 export interface PanelStatusSource {
   store: SyncStatusStore;
   openConflicts(): void;
@@ -29,31 +29,31 @@ export const VIEW_TYPE = 'gdrive-fod-tree';
 export class DriveTreeView extends ItemView {
   private treeEl!: HTMLElement;
   private renderGeneration = 0;
-  // NB : ne PAS nommer ce champ `titleEl` — c'est une propriété réservée d'ItemView/View
-  // dans Obsidian (obsidian.d.ts). Un champ de classe du même nom l'écrase avec `undefined`
-  // à la construction, et l'ouverture interne de la vue (`this.titleEl.setText(...)`) plante
-  // → « Cannot read properties of undefined (reading 'setText') », panneau blanc.
+  // NB: do NOT name this field `titleEl` — it is a reserved property of ItemView/View
+  // in Obsidian (obsidian.d.ts). A class field with the same name overwrites it with `undefined`
+  // at construction, and the view's internal open (`this.titleEl.setText(...)`) crashes
+  // → "Cannot read properties of undefined (reading 'setText')", blank panel.
   private panelTitleEl!: HTMLElement;
   private refreshIconEl?: HTMLElement;
   private syncing = new Set<string>();
   private cancelTokens = new Map<string, CancelToken>();
-  /** Fichiers déjà traités (succès ou échec) au sein d'une sync de dossier encore en
-   *  cours — leur spinner doit disparaître dès leur propre fin, sans attendre que
-   *  syncing.delete(dossier) n'arrive à la toute fin de l'opération complète. */
+  /** Files already processed (success or failure) within a folder sync that is still in
+   *  progress — their spinner must disappear as soon as they finish, without waiting for
+   *  syncing.delete(folder) at the very end of the whole operation. */
   private doneWithinSync = new Set<string>();
-  /** Progression d'une sync de dossier en cours, par chemin racine (pour l'affichage en %). */
+  /** Progress of a folder sync in progress, by root path (for the % display). */
   private syncProgress = new Map<string, { done: number; total: number }>();
   private accountEmail?: string;
-  /** Fichiers en échec lors de la dernière sync, par chemin du nœud synchronisé. */
+  /** Files that failed during the last sync, by path of the synced node. */
   private failures = new Map<string, string[]>();
   private details?: SyncDetailsModal;
-  /** Dossiers affichés depuis un cache périmé pendant le dernier rendu (id → chemin). */
+  /** Folders displayed from a stale cache during the last render (id → path). */
   private staleShown = new Map<string, string>();
-  /** Parent sur le drive de chaque élément local-only affiché (null : parent local-only). */
+  /** Drive parent of each displayed local-only item (null: local-only parent). */
   private localParents = new Map<string, string | null>();
-  /** Éléments suivis mais absents du drive relu, à vérifier après le rendu. */
+  /** Items tracked but missing from the re-read drive, to check after the render. */
   private orphanCandidates = new Set<string>();
-  /** Déjà vérifiés depuis le dernier rafraîchissement manuel : jamais revérifiés à chaque rendu. */
+  /** Already checked since the last manual refresh: never rechecked on every render. */
   private orphansChecked = new Set<string>();
 
   constructor(
@@ -64,8 +64,8 @@ export class DriveTreeView extends ItemView {
     private drive: DriveClient,
     private workingRoot: WorkingRootStore,
     private create: CreateManager,
-    /** Éléments encore suivis mais disparus du drive (supprimés avant que le plugin ne
-     *  répercute les suppressions, ou pendant qu'il était arrêté). */
+    /** Items still tracked but gone from the drive (deleted before the plugin applied
+     *  the deletions, or while it was stopped). */
     private orphans?: { isTracked(path: string): boolean; reconcile(paths: string[]): Promise<void> },
     private statusSource?: PanelStatusSource,
   ) {
@@ -74,7 +74,7 @@ export class DriveTreeView extends ItemView {
 
   private bandEl?: HTMLElement;
 
-  /** Bandeau d'état en tête du panneau : sur mobile, seul endroit où voir la synchronisation. */
+  /** Status banner at the top of the panel: on mobile, the only place to see the synchronization. */
   private renderBand(): void {
     const el = this.bandEl;
     const src = this.statusSource;
@@ -99,7 +99,7 @@ export class DriveTreeView extends ItemView {
     chip(t('band.repair'), 'is-quiet', () => src.repair(), 'wrench');
   }
 
-  /** Toucher un fichier l'ouvre ; s'il n'est que sur le drive, il est d'abord téléchargé. */
+  /** Tapping a file opens it; if it is only on the drive, it is downloaded first. */
   private async openFile(node: TreeNode): Promise<void> {
     if (!this.statusSource) return;
     const path = node.localOnly ? node.path : this.effectivePath(node);
@@ -118,15 +118,15 @@ export class DriveTreeView extends ItemView {
   }
 
   async onOpen(): Promise<void> {
-    // Quand Internet revient, on rafraîchit les données du panneau (l'ÉTAT de connexion,
-    // lui, n'est affiché QUE dans la status bar). registerDomEvent est nettoyé auto.
+    // When the Internet comes back, refresh the panel data (the connection STATE
+    // is shown ONLY in the status bar). registerDomEvent is cleaned up automatically.
     this.registerDomEvent(window, 'online', () => void this.revalidate());
     if (this.statusSource) {
       this.register(this.statusSource.store.subscribe(() => this.renderBand()));
-      this.registerInterval(window.setInterval(() => this.renderBand(), 30_000)); // « il y a N min »
+      this.registerInterval(window.setInterval(() => this.renderBand(), 30_000)); // "N min ago"
     }
-    // Le panneau ne doit JAMAIS rester blanc silencieusement : toute erreur d'ouverture
-    // est rendue visible à l'écran (message + stack), pas seulement dans la console.
+    // The panel must NEVER silently stay blank: any open error
+    // is made visible on screen (message + stack), not only in the console.
     try {
       await this.renderPanel();
     } catch (e) {
@@ -138,48 +138,48 @@ export class DriveTreeView extends ItemView {
     const root = this.contentEl;
     root.empty();
     const header = root.createDiv({ cls: 'gdrive-fod-header' });
-    // Titre + arbre créés EN PREMIER → toujours visibles, même si la décoration du
-    // header (icône rafraîchir / dossier) venait à échouer. Le panneau ne peut plus être blanc.
+    // Title + tree created FIRST → always visible, even if the header decoration
+    // (refresh / folder icon) were to fail. The panel can no longer be blank.
     this.panelTitleEl = header.createSpan({ cls: 'gdrive-fod-title is-clickable' });
     this.updateTitle();
     this.bandEl = root.createDiv({ cls: 'gdrive-fod-band' });
     this.renderBand();
     this.treeEl = root.createDiv({ cls: 'gdrive-fod-tree' });
-    // Décoration isolée : icônes du header = un « plus », jamais un point de blocage.
+    // Isolated decoration: header icons are a "plus", never a blocking point.
     try {
       const refreshIcon = header.createSpan({ cls: 'gdrive-fod-refresh-icon' });
-      header.prepend(refreshIcon); // à gauche du titre
+      header.prepend(refreshIcon); // left of the title
       setIcon(refreshIcon, 'refresh-cw');
       refreshIcon.setAttr('aria-label', t('panel.refreshButton'));
       refreshIcon.setAttr('role', 'button');
       refreshIcon.onclick = () => void this.refresh();
       this.refreshIconEl = refreshIcon;
     } catch (e) {
-      console.error('[gdrive-fod] décoration du header échouée (non bloquant)', e);
+      console.error('[gdrive-fod] header decoration failed (non-blocking)', e);
     }
     void this.loadAccountEmail();
-    await this.render();          // affichage instantané (cache si disponible)
-    void this.revalidate();       // en arrière-plan : rafraîchit la racine si en ligne
+    await this.render();          // instant display (cache if available)
+    void this.revalidate();       // in the background: refreshes the root if online
   }
 
-  /** Revalidation silencieuse (sans spinner) de l'arbre : rafraîchit les données quand
-   *  c'est possible ; en cas d'échec réseau, le cache reste affiché (le modèle gère le
-   *  repli hors-ligne). L'ÉTAT de connexion est affiché uniquement dans la status bar.
-   *  Invalide TOUT le cache (pas seulement la racine) : le rendu ne redescend que dans
-   *  les dossiers dépliés, donc le coût réel est d'un appel Drive par dossier ouvert. */
-  /** Des changements sont arrivés de Drive (renommage, déplacement, ajout, suppression). */
+  /** Silent revalidation (no spinner) of the tree: refreshes the data when
+   *  possible; on a network failure, the cache stays displayed (the model handles the
+   *  offline fallback). The connection STATE is shown only in the status bar.
+   *  Invalidates ALL the cache (not only the root): the render only descends into
+   *  the expanded folders, so the real cost is one Drive call per open folder. */
+  /** Changes arrived from Drive (rename, move, addition, deletion). */
   onRemoteChanges(): Promise<void> {
     return this.revalidate();
   }
 
   private async revalidate(): Promise<void> {
-    if (!this.treeEl) return; // vue pas encore rendue (ex. événement réseau très tôt)
+    if (!this.treeEl) return; // view not rendered yet (e.g. very early network event)
     this.model.invalidateAll();
     await this.render();
   }
 
-  /** Titre du header : nom du dossier de travail si défini, sinon l'email du compte
-   *  (dès qu'il est connu), sinon le libellé générique. */
+  /** Header title: working folder name if set, otherwise the account email
+   *  (as soon as it is known), otherwise the generic label. */
   private updateTitle(): void {
     if (!this.panelTitleEl) return;
     const wr = this.workingRoot.get();
@@ -187,18 +187,18 @@ export class DriveTreeView extends ItemView {
     else this.panelTitleEl.setText(this.accountEmail ?? t('panel.title'));
   }
 
-  /** Le dossier de travail a changé (depuis les réglages) : recharge l'arbre et le titre.
-   *  La sélection elle-même vit dans les réglages du plugin, pas dans ce panneau. */
+  /** The working folder changed (from the settings): reloads the tree and the title.
+   *  The selection itself lives in the plugin settings, not in this panel. */
   async onWorkingRootChanged(): Promise<void> {
     this.model.invalidate(this.workingRoot.rootId());
     this.updateTitle();
     await this.render();
   }
 
-  /** Dernier rempart : affiche l'erreur d'ouverture directement dans le panneau
-   *  (au lieu d'un blanc muet), pour qu'elle soit lisible sans ouvrir la console. */
+  /** Last line of defense: shows the open error directly in the panel
+   *  (instead of a mute blank), so it is readable without opening the console. */
   private renderFatalError(e: unknown): void {
-    console.error('[gdrive-fod] onOpen a échoué', e);
+    console.error('[gdrive-fod] onOpen failed', e);
     try {
       const root = this.contentEl;
       root.empty();
@@ -207,32 +207,32 @@ export class DriveTreeView extends ItemView {
       const pre = box.createEl('pre');
       pre.setText(e instanceof Error ? (e.stack ?? e.message) : String(e));
     } catch (inner) {
-      console.error('[gdrive-fod] échec du rendu de l erreur', inner, e);
+      console.error('[gdrive-fod] error render failed', inner, e);
     }
   }
 
-  /** Affiche l email du compte Google connecté à la place de « Google Drive » dès
-   *  qu'il est connu — best-effort, ne bloque jamais l'ouverture du panneau (pas
-   *  encore connecté, token expiré, etc. → le titre générique reste affiché). */
+  /** Shows the connected Google account email in place of "Google Drive" as soon as
+   *  it is known — best-effort, never blocks the panel from opening (not yet
+   *  connected, expired token, etc. → the generic title stays displayed). */
   private async loadAccountEmail(): Promise<void> {
     try {
       const { email } = await this.drive.aboutUser();
       if (email) {
         this.accountEmail = email;
-        this.updateTitle(); // n'écrase pas un nom de dossier de travail (cf. updateTitle)
+        this.updateTitle(); // does not overwrite a working folder name (see updateTitle)
       }
     } catch {
-      // pas connecté / erreur réseau : garder le titre générique, non bloquant
+      // not connected / network error: keep the generic title, non-blocking
     }
   }
 
-  /** Construit l'arbre hors du DOM puis remplace le contenu d'un seul coup : vider
-   *  `treeEl` avant un rendu asynchrone ramenait le scroll en haut à chaque fichier
-   *  synchronisé. Seul le rendu le plus récent est appliqué (une sync de dossier en
-   *  lance un par fichier, sans les attendre). */
-  /** Enfants à afficher tout de suite : le cache s'il existe (même périmé, relu ensuite en
-   *  arrière-plan), sinon lecture Drive. Attendre Drive avant chaque rendu rendait le
-   *  dépliage lent : tous les dossiers ouverts étaient relus un par un à chaque clic. */
+  /** Builds the tree off the DOM then replaces the content in one go: emptying
+   *  `treeEl` before an asynchronous render brought the scroll back to the top on every synced
+   *  file. Only the most recent render is applied (a folder sync
+   *  launches one per file, without awaiting them). */
+  /** Children to display right away: the cache if it exists (even stale, re-read afterwards in
+   *  the background), otherwise a Drive read. Waiting for Drive before each render made
+   *  expanding slow: all open folders were re-read one by one on every click. */
   private async childrenFor(folderId: string, path: string): Promise<TreeNode[]> {
     const cached = this.model.cachedChildren(folderId, path);
     if (!cached) return this.model.loadChildren(folderId, path);
@@ -240,19 +240,19 @@ export class DriveTreeView extends ItemView {
     return cached;
   }
 
-  /** Relit sur Drive, en parallèle, les dossiers affichés depuis un cache périmé, puis
-   *  redessine une fois. */
+  /** Re-reads from Drive, in parallel, the folders displayed from a stale cache, then
+   *  redraws once. */
   private async refreshStale(): Promise<void> {
     const stale = [...this.staleShown];
     this.staleShown.clear();
     if (stale.length === 0) return;
     await Promise.all(stale.map(([id, path]) => this.model.loadChildren(id, path).catch(() => undefined)));
-    // Hors ligne, rien n'a été relu : ne pas redessiner, sinon on relancerait en boucle.
+    // Offline, nothing was re-read: do not redraw, otherwise we would loop forever.
     if (stale.some(([id]) => this.model.isFresh(id))) await this.render();
   }
 
-  /** `awaitFresh` : attendre aussi la relecture Drive des dossiers affichés (bouton
-   *  rafraîchir, dont l'icône tourne jusqu'au bout). */
+  /** `awaitFresh`: also wait for the Drive re-read of the displayed folders (refresh
+   *  button, whose icon spins until the end). */
   private async render(awaitFresh = false): Promise<void> {
     const generation = ++this.renderGeneration;
     this.orphanCandidates.clear();
@@ -278,7 +278,7 @@ export class DriveTreeView extends ItemView {
   }
 
   private async refresh(): Promise<void> {
-    // refreshIconEl peut être absent si la décoration du header a échoué (cf. renderPanel).
+    // refreshIconEl may be absent if the header decoration failed (see renderPanel).
     this.refreshIconEl?.addClass('is-spinning');
     this.orphansChecked.clear();
     try {
@@ -289,20 +289,20 @@ export class DriveTreeView extends ItemView {
     }
   }
 
-  /** Chemin local réellement suivi par le state/index pour ce nœud — les fichiers Google
-   *  natifs (Docs/Sheets/Slides) sont matérialisés sous `<path>.md` (voir SyncEngine). */
+  /** Local path actually tracked by the state/index for this node — native Google
+   *  files (Docs/Sheets/Slides) are materialized under `<path>.md` (see SyncEngine). */
   private effectivePath(node: TreeNode): string {
     return !node.isFolder && node.meta && isGoogleNative(node.meta.mimeType)
       ? SyncEngine.googleNativeLocalPath(node.path)
       : node.path;
   }
 
-  /** Le nœud syncing (lui-même ou un ancêtre dont la sync est en cours) dont dépend `path`,
-   *  ou undefined si rien n'est en cours. Un dossier en cours de sync/désync met en spinner
-   *  tout son sous-arbre affiché (chargé ou pas encore chargé au moment du clic), jusqu'à ce
-   *  que l'opération complète — fichier ou dossier — se termine. */
+  /** The syncing node (itself or an ancestor whose sync is in progress) that `path` depends on,
+   *  or undefined if nothing is in progress. A folder being synced/unsynced puts its whole
+   *  displayed subtree on spinner (loaded or not yet loaded at the time of the click), until
+   *  the whole operation — file or folder — finishes. */
   private syncingAncestor(path: string): string | undefined {
-    if (this.doneWithinSync.has(path)) return undefined; // déjà traité individuellement
+    if (this.doneWithinSync.has(path)) return undefined; // already processed individually
     if (this.syncing.has(path)) return path;
     for (const s of this.syncing) {
       if (path.startsWith(s + '/')) return s;
@@ -310,10 +310,10 @@ export class DriveTreeView extends ItemView {
     return undefined;
   }
 
-  /** Aligne l'état du dossier sur son contenu réel, d'après le cache seul (aucun appel
-   *  réseau) : oublie ce qui n'existe plus ni sur Drive ni en local, puis marque « plein »
-   *  un dossier dont tout le contenu est synchronisé. Seule la sync d'un dossier le marquait
-   *  plein : coché enfant par enfant, ou vidé ailleurs, il restait « partiel ». */
+  /** Aligns the folder state with its real content, based on the cache alone (no network
+   *  call): forgets what no longer exists on Drive nor locally, then marks a folder "full"
+   *  when all its content is synchronized. Only a folder sync used to mark it
+   *  full: checked child by child, or emptied elsewhere, it stayed "partial". */
   private async reconcile(folder: TreeNode): Promise<void> {
     if (this.syncingAncestor(folder.path)) return;
     const children = this.model.cachedChildren(folder.id, folder.path);
@@ -330,7 +330,7 @@ export class DriveTreeView extends ItemView {
     }
   }
 
-  /** Tout le contenu Drive du dossier est-il synchronisé, d'après le cache seul ? */
+  /** Is all the Drive content of the folder synchronized, based on the cache alone? */
   private allChildrenSynced(folder: TreeNode): boolean {
     const children = this.model.cachedChildren(folder.id, folder.path)?.filter((c) => !c.localOnly);
     if (!children || children.length === 0) return false;
@@ -346,9 +346,9 @@ export class DriveTreeView extends ItemView {
     if (!this.orphans || paths.length === 0) return;
     for (const p of paths) this.orphansChecked.add(p);
     try {
-      await this.orphans.reconcile(paths); // prévient le panneau s'il a changé quelque chose
+      await this.orphans.reconcile(paths); // notifies the panel if something changed
     } catch (e) {
-      console.error('[gdrive-fod] vérification des éléments disparus du drive', e);
+      console.error('[gdrive-fod] check of items gone from the drive', e);
     }
   }
 
@@ -359,7 +359,7 @@ export class DriveTreeView extends ItemView {
     await this.render();
     try {
       await this.create.uploadLocal(node.path, node.isFolder, parentDriveId);
-      this.model.invalidate(parentDriveId); // l'élément est maintenant sur le drive
+      this.model.invalidate(parentDriveId); // the item is now on the drive
     } catch (err) {
       new Notice(t('panel.errorSync', { error: String(err) }));
     } finally {
@@ -376,7 +376,7 @@ export class DriveTreeView extends ItemView {
     return { kind: st === 'checked' ? 'offline' : st === 'partial' ? 'partial' : 'online', failed };
   }
 
-  /** Rend `node` disponible hors ligne (`on`) ou libère sa copie locale (jamais sur Drive). */
+  /** Makes `node` available offline (`on`) or frees its local copy (never on Drive). */
   private async runSync(node: TreeNode, on: boolean): Promise<void> {
     if (this.syncing.has(node.path)) return;
     const token = new CancelToken();
@@ -439,8 +439,8 @@ export class DriveTreeView extends ItemView {
     modal.open();
   }
 
-  /** Clic droit (ordinateur) ou appui long (mobile) sur une ligne → détails. L'appui long
-   *  annule le toucher qui suit, pour ne pas aussi déplier le dossier. */
+  /** Right click (desktop) or long press (mobile) on a row → details. The long press
+   *  cancels the tap that follows, so the folder is not also expanded. */
   private bindDetails(row: HTMLElement, node: TreeNode): void {
     row.addEventListener('contextmenu', (e) => {
       e.preventDefault();
@@ -470,8 +470,8 @@ export class DriveTreeView extends ItemView {
     row.addEventListener('touchcancel', cancel);
   }
 
-  /** `parentDriveId` = id Drive RÉEL du dossier parent (pour téléverser un enfant local-only),
-   *  ou null si le parent est lui-même local-only (pas encore sur Drive). */
+  /** `parentDriveId` = REAL Drive id of the parent folder (to upload a local-only child),
+   *  or null if the parent is itself local-only (not yet on Drive). */
   private async renderNode(out: HTMLElement, node: TreeNode, depth: number, parentDriveId: string | null): Promise<void> {
     if (node.localOnly) return this.renderLocalOnlyNode(out, node, depth, parentDriveId);
 
@@ -482,13 +482,13 @@ export class DriveTreeView extends ItemView {
     const status = this.status(node);
     if (status.kind === 'syncing') {
       row.createSpan({ cls: 'gdrive-fod-spinner' });
-      // pourcentage sur la ligne qui porte la sync (pas sur tout le sous-arbre)
+      // percentage on the row that carries the sync (not on the whole subtree)
       const prog = status.progress;
       if (prog && prog.total > 0) {
         row.createSpan({ cls: 'gdrive-fod-progress', text: `${Math.round((prog.done / prog.total) * 100)} %` });
       }
     } else {
-      // Témoin d'état seul : on (dé)synchronise depuis les détails (appui long, clic droit).
+      // Status indicator only: (un)sync from the details (long press, right click).
       row.appendChild(statusDot(status.kind));
     }
 
@@ -496,7 +496,7 @@ export class DriveTreeView extends ItemView {
     setIcon(icon, node.isFolder ? (this.model.isExpanded(node.path) ? 'chevron-down' : 'chevron-right') : 'file');
     row.createSpan({ cls: 'gdrive-fod-name', text: ' ' + node.name });
 
-    // Icône d'état, seulement quand il faut agir : échec, ou annuler une sync en cours.
+    // Status icon, only when action is needed: failure, or cancelling a sync in progress.
     const badgeIcon = status.failed.length > 0 ? 'alert-circle' : status.kind === 'syncing' && this.syncing.has(node.path) ? 'x' : null;
     if (badgeIcon) {
       const badge = row.createSpan({ cls: `gdrive-fod-badge${status.failed.length > 0 ? ' is-error' : ''}` });
@@ -525,13 +525,13 @@ export class DriveTreeView extends ItemView {
       };
       if (this.model.isExpanded(node.path)) {
         const children = await this.childrenFor(node.id, node.path);
-        for (const c of children) await this.renderNode(out, c, depth + 1, node.id); // parent Drive réel
+        for (const c of children) await this.renderNode(out, c, depth + 1, node.id); // real Drive parent
       }
     }
   }
 
-  /** Nœud « local-only » : existe en local, pas sur le drive → grisé ; l'envoi se fait depuis
-   *  les détails, seulement si le parent est un vrai dossier du drive (parentDriveId non null). */
+  /** "Local-only" node: exists locally, not on the drive → greyed out; upload is done from
+   *  the details, only if the parent is a real drive folder (parentDriveId not null). */
   private async renderLocalOnlyNode(out: HTMLElement, node: TreeNode, depth: number, parentDriveId: string | null): Promise<void> {
     const row = out.createDiv({ cls: 'gdrive-fod-row gdrive-fod-local' });
     row.style.paddingLeft = `${depth * 16}px`;
@@ -539,7 +539,7 @@ export class DriveTreeView extends ItemView {
     this.localParents.set(node.path, parentDriveId);
     if (this.syncingAncestor(node.path)) row.createSpan({ cls: 'gdrive-fod-spinner' });
     else row.appendChild(statusDot('local'));
-    // Suivi mais absent du drive fraîchement relu : supprimé ou déplacé ailleurs.
+    // Tracked but missing from the freshly re-read drive: deleted or moved elsewhere.
     if (parentDriveId && this.orphans?.isTracked(node.path) && this.model.isFresh(parentDriveId)) {
       this.orphanCandidates.add(node.path);
     }
@@ -547,7 +547,7 @@ export class DriveTreeView extends ItemView {
     const icon = row.createSpan({ cls: 'gdrive-fod-icon' });
     setIcon(icon, node.isFolder ? (this.model.isExpanded(node.path) ? 'chevron-down' : 'chevron-right') : 'file');
     row.createSpan({ cls: 'gdrive-fod-name', text: ' ' + node.name });
-    // Envoi en un toucher, sans passer par les détails (seulement si le parent est sur le drive).
+    // One-tap upload, without going through the details (only if the parent is on the drive).
     if (parentDriveId && !this.syncingAncestor(node.path)) {
       const up = row.createSpan({ cls: 'gdrive-fod-badge gdrive-fod-upload-btn' });
       setIcon(up, 'upload');
@@ -568,8 +568,8 @@ export class DriveTreeView extends ItemView {
         void this.render();
       };
       if (this.model.isExpanded(node.path)) {
-        const children = await this.model.loadChildren(node.id, node.path); // id `local:` → enfants locaux
-        for (const c of children) await this.renderNode(out, c, depth + 1, null); // pas de parent Drive réel
+        const children = await this.model.loadChildren(node.id, node.path); // `local:` id → local children
+        for (const c of children) await this.renderNode(out, c, depth + 1, null); // no real Drive parent
       }
     }
   }

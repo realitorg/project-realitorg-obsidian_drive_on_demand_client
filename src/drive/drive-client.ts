@@ -27,13 +27,13 @@ export function isGoogleNative(mime: string): boolean {
   return mime.startsWith('application/vnd.google-apps.') && mime !== FOLDER_MIME;
 }
 
-/** Nom local d'un élément du drive : un fichier Google natif (Docs/Sheets/Slides, sans
- *  extension sur le drive) est une note-lien `<nom>.md` dans le coffre. */
+/** Local name of a drive item: a native Google file (Docs/Sheets/Slides, with no
+ *  extension on the drive) is a link note `<name>.md` in the vault. */
 export function localName(driveName: string, mimeType: string): string {
   return isGoogleNative(mimeType) ? `${driveName}.md` : driveName;
 }
 
-/** encodeURIComponent ne protège pas l'apostrophe → on l'encode explicitement. */
+/** encodeURIComponent does not escape the apostrophe → encode it explicitly. */
 function q(query: string): string {
   return encodeURIComponent(query).replace(/'/g, '%27');
 }
@@ -71,7 +71,7 @@ export class DriveClient {
     return this.rootId;
   }
 
-  /** Compte Google connecté (email affiché dans le panneau). */
+  /** Connected Google account (email shown in the panel). */
   async aboutUser(): Promise<{ email?: string; name?: string }> {
     const res = await this.http({
       url: `${API}/about?fields=${encodeURIComponent('user(emailAddress,displayName)')}`,
@@ -82,10 +82,10 @@ export class DriveClient {
     return { email: j.user?.emailAddress, name: j.user?.displayName };
   }
 
-  /** Jeton de départ pour l'API Changes : point de référence « maintenant » (aucun
-   *  changement antérieur). À obtenir une fois, puis à faire évoluer via listChanges. */
-  /** Id RÉEL du dossier racine du Drive (l'alias « root » ne correspond pas aux `parents`
-   *  renvoyés par l'API, qui donnent le vrai id) — nécessaire pour mapper un parent = racine. */
+  /** Start token for the Changes API: a "now" reference point (no
+   *  earlier change). Obtain it once, then advance it via listChanges. */
+  /** REAL id of the Drive root folder (the "root" alias does not match the `parents`
+   *  returned by the API, which give the real id) — needed to map a parent = root. */
   async getRootFolderId(): Promise<string> {
     const res = await this.http({ url: `${API}/files/root?fields=id`, headers: await this.headers() });
     if (res.status !== 200) throw new Error(`Drive root id ${res.status}: ${res.text}`);
@@ -98,10 +98,10 @@ export class DriveClient {
     return res.json<{ startPageToken: string }>().startPageToken;
   }
 
-  /** Liste les changements Drive depuis `pageToken` (efficace : un appel = tout ce qui a
-   *  changé). Paginer via `nextPageToken` ; quand `newStartPageToken` apparaît, c'est le
-   *  jeton à conserver. Chaque changement porte fileId + (si non supprimé) le nom et les
-   *  parents ACTUELS du fichier → permet de détecter les renommages/déplacements. */
+  /** Lists Drive changes since `pageToken` (efficient: one call = everything that has
+   *  changed). Paginate via `nextPageToken`; when `newStartPageToken` appears, it is the
+   *  token to keep. Each change carries fileId + (if not removed) the name and the
+   *  CURRENT parents of the file → allows detecting renames/moves. */
   async listChanges(pageToken: string): Promise<{
     changes: { fileId: string; removed: boolean; name?: string; parents?: string[]; mimeType?: string }[];
     newStartPageToken?: string;
@@ -175,7 +175,7 @@ export class DriveClient {
     return res.json<{ headRevisionId?: string }>().headRevisionId;
   }
 
-  /** Remplace le contenu d'un fichier binaire, octet pour octet. */
+  /** Replaces the content of a binary file, byte for byte. */
   async updateBinary(fileId: string, data: ArrayBuffer, mimeType: string): Promise<{ headRevisionId?: string; md5Checksum?: string }> {
     const res = await this.http({
       url: `${UPLOAD}/files/${fileId}?uploadType=media&fields=headRevisionId,md5Checksum`,
@@ -253,8 +253,8 @@ export class DriveClient {
     return { id: res.json<{ id: string }>().id };
   }
 
-  /** État actuel d'un élément : absent (supprimé définitivement ou inaccessible), à la
-   *  corbeille, ou présent avec ses parents. */
+  /** Current state of an item: absent (permanently deleted or inaccessible), in the
+   *  trash, or present with its parents. */
   async fileStatus(fileId: string): Promise<{ gone: true } | { gone: false; parents: string[]; name?: string }> {
     const res = await this.http({ url: `${API}/files/${fileId}?fields=trashed,parents,name`, headers: await this.headers() });
     if (res.status === 404) return { gone: true };
@@ -263,8 +263,8 @@ export class DriveClient {
     return j.trashed ? { gone: true } : { gone: false, parents: j.parents ?? [], name: j.name };
   }
 
-  /** Met un fichier ou dossier dans la corbeille Drive (récupérable 30 jours), jamais une
-   *  suppression définitive. Déjà absent (404) : rien à faire. */
+  /** Moves a file or folder to the Drive trash (recoverable for 30 days), never a
+   *  permanent deletion. Already gone (404): nothing to do. */
   async trashFile(fileId: string): Promise<void> {
     const res = await this.http({
       url: `${API}/files/${fileId}?fields=id`,
@@ -275,9 +275,9 @@ export class DriveClient {
     if (res.status !== 200 && res.status !== 404) throw new Error(`Drive trashFile ${res.status}: ${res.text}`);
   }
 
-  /** Déplace et/ou renomme un fichier/dossier Drive : le rattache à `addParentId`
-   *  (en retirant ses parents actuels) et met à jour son nom. Sur Drive, déplacer un
-   *  dossier déplace tout son contenu (les enfants gardent ce dossier pour parent). */
+  /** Moves and/or renames a Drive file/folder: attaches it to `addParentId`
+   *  (removing its current parents) and updates its name. On Drive, moving a
+   *  folder moves all its content (the children keep this folder as their parent). */
   async moveFile(fileId: string, opts: { name?: string; addParentId: string }): Promise<void> {
     const cur = await this.http({ url: `${API}/files/${fileId}?fields=parents`, headers: await this.headers() });
     if (cur.status !== 200) throw new Error(`Drive moveFile(get parents) ${cur.status}: ${cur.text}`);

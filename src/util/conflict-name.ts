@@ -1,4 +1,4 @@
-/** Insère « (conflit label) » avant l'extension. `dir/note.md` → `dir/note (conflit label).md`. */
+/** Inserts "(conflit label)" before the extension. `dir/note.md` → `dir/note (conflit label).md`. */
 export function conflictName(path: string, label: string): string {
   const slash = path.lastIndexOf('/');
   const dir = slash < 0 ? '' : path.slice(0, slash + 1);
@@ -9,14 +9,14 @@ export function conflictName(path: string, label: string): string {
   return `${dir}${base} (conflit ${label})${ext}`;
 }
 
-/** Libellé de conflit horodaté, filesafe (pas de « : »), résolution seconde. */
+/** Timestamped conflict label, filesafe (no ":"), second resolution. */
 export function defaultConflictLabel(d: Date = new Date()): string {
   return d.toISOString().slice(0, 19).replace('T', '_').replace(/:/g, '-');
 }
 
 const COPY_RE = /^(.*) \(conflit ([^()]+)\)(\.[^./]+)?$/;
 
-/** Copie de conflit (`dir/note (conflit label).md`) → chemin de la note d'origine. */
+/** Conflict copy (`dir/note (conflit label).md`) → path of the original note. */
 export function parseConflictCopy(path: string): { original: string; label: string } | null {
   const slash = path.lastIndexOf('/');
   const dir = slash < 0 ? '' : path.slice(0, slash + 1);

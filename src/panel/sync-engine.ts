@@ -7,7 +7,7 @@ import type { SelectiveSyncState } from './selective-sync-state';
 import type { TreeNode } from './tree-model';
 import type { CancelToken } from '../util/cancel-token';
 
-/** URL de l'éditeur natif Google (Docs/Sheets/Slides) pour un fichier Google natif. */
+/** URL of the native Google editor (Docs/Sheets/Slides) for a Google-native file. */
 export function googleNativeUrl(driveId: string, mimeType: string): string {
   const kind = mimeType.split('.').pop();
   if (kind === 'document') return `https://docs.google.com/document/d/${driveId}/edit`;
@@ -16,7 +16,7 @@ export function googleNativeUrl(driveId: string, mimeType: string): string {
   return `https://drive.google.com/open?id=${driveId}`;
 }
 
-/** Libellé lisible du type de fichier Google natif, pour la note-lien. */
+/** Human-readable label of the Google-native file type, for the link note. */
 export function googleNativeLabel(mimeType: string): string {
   const kind = mimeType.split('.').pop();
   if (kind === 'document') return 'Google Docs';
@@ -56,10 +56,10 @@ export class SyncEngine {
     }
   }
 
-  /** Matérialise + hydrate un fichier, sans jamais écraser un fichier préexistant. */
+  /** Materialize + hydrate a file, never overwriting a pre-existing file. */
   private async materialize(path: string, meta: DriveMeta): Promise<void> {
     if (isIgnored(path)) return;
-    if (await this.vault.exists(path)) return; // ne pas écraser
+    if (await this.vault.exists(path)) return; // do not overwrite
     await this.ensureParents(path);
     await this.vault.createStub(path);
     const entry: MirrorEntry = {
@@ -76,21 +76,21 @@ export class SyncEngine {
     await this.hydrator.hydrate(path);
   }
 
-  /** Chemin local .md effectif d'un fichier Google natif (Docs/Sheets/Slides n'ont pas
-   *  d'extension côté Drive ; sans .md, Obsidian ne rend pas le fichier comme une note). */
+  /** Effective local .md path of a Google-native file (Docs/Sheets/Slides have no
+   *  extension on the Drive side; without .md, Obsidian does not render the file as a note). */
   static googleNativeLocalPath(drivePath: string): string {
     return `${drivePath}.md`;
   }
 
-  /** Fichier Google natif (Docs/Sheets/Slides) : pas de contenu brut téléchargeable —
-   *  crée une note .md contenant un lien vers l'éditeur natif, jamais poussée/comparée
-   *  (mimeType Google natif conservé dans l'index → exclu par les gardes isGoogleNative).
-   *  Retourne le chemin local réellement écrit (path.md), seule source de vérité pour
-   *  l'appelant : state/index/checkbox doivent tous pointer vers CE chemin, pas `path`. */
+  /** Google-native file (Docs/Sheets/Slides): no raw downloadable content —
+   *  creates a .md note containing a link to the native editor, never pushed/compared
+   *  (Google-native mimeType kept in the index → excluded by the isGoogleNative guards).
+   *  Returns the local path actually written (path.md), the single source of truth for
+   *  the caller: state/index/checkbox must all point to THAT path, not `path`. */
   private async materializeGoogleNativeLink(path: string, meta: DriveMeta): Promise<string> {
     const localPath = SyncEngine.googleNativeLocalPath(path);
     if (isIgnored(localPath)) return localPath;
-    if (await this.vault.exists(localPath)) return localPath; // ne jamais écraser
+    if (await this.vault.exists(localPath)) return localPath; // never overwrite
     await this.ensureParents(localPath);
     const url = googleNativeUrl(meta.id, meta.mimeType);
     const label = googleNativeLabel(meta.mimeType);
@@ -112,7 +112,7 @@ export class SyncEngine {
   async syncFile(node: TreeNode, token?: CancelToken): Promise<void> {
     token?.throwIfCancelled();
     const meta = node.meta;
-    if (!meta) return; // nœud « local-only » : téléversé via CreateManager.uploadLocal, pas ici
+    if (!meta) return; // "local-only" node: uploaded via CreateManager.uploadLocal, not here
     let localPath = node.path;
     if (isGoogleNative(meta.mimeType)) {
       localPath = await this.materializeGoogleNativeLink(node.path, meta);
@@ -140,7 +140,7 @@ export class SyncEngine {
     onFileDone?: (path: string) => void,
   ): Promise<{ failed: string[] }> {
     if (isIgnored(node.path)) return { failed: [] };
-    // dossiers d'abord (du moins profond au plus profond), puis fichiers
+    // folders first (shallowest to deepest), then files
     const folders = nodes
       .filter((n) => n.isFolder && !isIgnored(n.path))
       .sort((a, b) => a.path.split('/').length - b.path.split('/').length);
@@ -150,7 +150,7 @@ export class SyncEngine {
       token?.throwIfCancelled();
       await this.vault.createFolder(f.path);
     }
-    // indexer le dossier racine et les sous-dossiers
+    // index the root folder and the subfolders
     await this.index.set(node.path, {
       driveId: node.id, mimeType: node.meta?.mimeType ?? 'application/vnd.google-apps.folder', isFolder: true, hydrated: true, pinned: true,
     });
@@ -176,23 +176,23 @@ export class SyncEngine {
           if (!alreadyPresent) newlyCreatedThisRun.push(localPath);
           succeeded.push(localPath);
         } catch {
-          // échec isolé sur CE fichier : on continue avec les suivants, on ne
-          // laisse jamais un seul fichier bloquer tout le reste du dossier.
+          // isolated failure on THIS file: carry on with the next ones, never
+          // let a single file block the rest of the folder.
           failed.push(localPath);
         }
-        // notifie CE fichier terminé (succès ou échec) — permet à l'UI de faire
-        // disparaître son spinner immédiatement, sans attendre tout le dossier
+        // notify that THIS file is done (success or failure) — lets the UI
+        // hide its spinner immediately, without waiting for the whole folder
         onFileDone?.(localPath);
-        // re-vérifie après coup : capte une annulation survenue pendant le
-        // traitement du DERNIER fichier de la boucle (pas de tour suivant pour
-        // la détecter au sommet de la boucle)
+        // re-check afterwards: catches a cancellation that occurred while
+        // processing the LAST file of the loop (no next iteration to
+        // detect it at the top of the loop)
         token?.throwIfCancelled();
       }
     } catch (e) {
-      // seule une vraie annulation (throwIfCancelled, hors du try par-fichier
-      // ci-dessus) peut atteindre ce catch — on défait uniquement ce qui a été
-      // créé PENDANT cette tentative, les fichiers déjà synchronisés d'une
-      // exécution précédente restent intacts
+      // only a real cancellation (throwIfCancelled, outside the per-file try
+      // above) can reach this catch — we undo only what was created
+      // DURING this attempt, files already synchronized by a previous
+      // run stay intact
       for (const p of newlyCreatedThisRun) {
         await this.vault.remove(p);
         await this.state.setFileSynced(p, false);
@@ -200,18 +200,18 @@ export class SyncEngine {
       }
       throw e;
     }
-    // ne marque le dossier « complet » que si TOUS les fichiers ont réussi —
-    // sinon son état tri-état reste « partiel » (des fichiers sont synchronisés
-    // individuellement, mais pas la totalité), ce qui reflète honnêtement la réalité.
+    // only mark the folder "complete" if ALL files succeeded —
+    // otherwise its tri-state stays "partial" (some files are synchronized
+    // individually, but not all of them), which honestly reflects reality.
     if (failed.length === 0) {
       await this.state.setFolderFull(node.path, succeeded, folders.map((f) => f.path), true);
     }
     return { failed };
   }
 
-  /** Désynchronise TOUT (changement de dossier de travail) : retire du vault chaque
-   *  fichier synchronisé, élague les dossiers vides, puis remet l'état et l'index à zéro
-   *  (leurs chemins étaient relatifs à l'ancienne racine). Les fichiers restent sur Drive. */
+  /** Unsynchronize EVERYTHING (working folder change): removes every synchronized
+   *  file from the vault, prunes empty folders, then resets the state and the index
+   *  (their paths were relative to the old root). Files stay on Drive. */
   async unsyncAll(token?: CancelToken): Promise<void> {
     for (const p of this.state.allSynced()) {
       token?.throwIfCancelled();
@@ -231,9 +231,9 @@ export class SyncEngine {
       await this.pruneEmptyParents(p);
     }
     await this.state.setFolderFull(node.path, [], [], false);
-    // le dossier lui-même doit disparaître s'il est maintenant vide (y compris le cas
-    // d'un dossier qui n'a jamais contenu aucun fichier synchronisé) — jamais s'il
-    // contient encore un sous-dossier ou un fichier non pris en charge par cette désync.
+    // the folder itself must disappear if it is now empty (including the case
+    // of a folder that never contained any synchronized file) — never if it
+    // still contains a subfolder or a file not handled by this unsync.
     if (this.vault.isEmptyFolder(node.path)) {
       await this.vault.remove(node.path);
       await this.pruneEmptyParents(node.path);

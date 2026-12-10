@@ -1,19 +1,19 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-// 'obsidian' est aliasé vers un stub minimal (voir vitest.config.ts). Le comportement
-// critique reproduit ici : l'API haut-niveau Vault (getAbstractFileByPath, create,
-// modify, createFolder) est AVEUGLE aux chemins dont un segment commence par '.'
-// (dotfiles/dotfolders), alors que le bas-niveau vault.adapter, lui, les voit.
+// 'obsidian' is aliased to a minimal stub (see vitest.config.ts). The critical
+// behavior reproduced here: the high-level Vault API (getAbstractFileByPath, create,
+// modify, createFolder) is BLIND to paths with a segment starting with '.'
+// (dotfiles/dotfolders), whereas the low-level vault.adapter does see them.
 import { TFile, TFolder } from 'obsidian';
 import { ObsidianVaultOps, isDotPath } from './vault-ops';
 
-/** Faux Vault Obsidian : le store `disk` (adapter) voit tout ; la vue Vault haut-niveau
- *  (`tracked`) ignore délibérément les chemins dotés — comme le vrai Obsidian. */
+/** Fake Obsidian Vault: the `disk` store (adapter) sees everything; the high-level Vault view
+ *  (`tracked`) deliberately ignores dotted paths — like the real Obsidian. */
 const mkFile = (p: string): TFile => Object.assign(new TFile(), { path: p });
 const mkFolder = (p: string): TFolder => Object.assign(new TFolder(), { path: p, children: [] });
 
 function fakeObsidian() {
-  const disk = new Map<string, string | ArrayBuffer>(); // ce que voit vault.adapter
-  const tracked = new Map<string, TFile | TFolder>(); // ce qu'indexe l'API Vault (jamais les dotpaths)
+  const disk = new Map<string, string | ArrayBuffer>(); // what vault.adapter sees
+  const tracked = new Map<string, TFile | TFolder>(); // what the Vault API indexes (never dotpaths)
 
   const adapter = {
     exists: async (p: string) => disk.has(p),
@@ -53,7 +53,7 @@ function fakeObsidian() {
       if (disk.has(p)) throw new Error('File already exists.');
       disk.set(p, data);
       const f = mkFile(p);
-      if (!isDotPath(p)) tracked.set(p, f); // Obsidian n'indexe jamais un dotpath
+      if (!isDotPath(p)) tracked.set(p, f); // Obsidian never indexes a dotpath
       return f;
     },
     createBinary: async (p: string, data: ArrayBuffer) => {
@@ -79,22 +79,22 @@ function fakeObsidian() {
 }
 
 describe('isDotPath', () => {
-  it('détecte un fichier doté à la racine', () => {
+  it('detects a dotted file at the root', () => {
     expect(isDotPath('.leplan')).toBe(true);
   });
-  it('détecte un fichier doté dans un dossier normal', () => {
+  it('detects a dotted file in a regular folder', () => {
     expect(isDotPath('MonPlan/.leplan')).toBe(true);
   });
-  it('détecte un segment dossier doté', () => {
+  it('detects a dotted folder segment', () => {
     expect(isDotPath('.config/settings.md')).toBe(true);
   });
-  it('rejette un chemin sans segment doté', () => {
+  it('rejects a path without a dotted segment', () => {
     expect(isDotPath('MonPlan/note.md')).toBe(false);
     expect(isDotPath('dossier/sous/fichier.txt')).toBe(false);
   });
 });
 
-describe('ObsidianVaultOps — support des dotfiles (via adapter)', () => {
+describe('ObsidianVaultOps — dotfile support (via adapter)', () => {
   let fake: ReturnType<typeof fakeObsidian>;
   let ops: ObsidianVaultOps;
   beforeEach(() => {
@@ -102,52 +102,52 @@ describe('ObsidianVaultOps — support des dotfiles (via adapter)', () => {
     ops = new ObsidianVaultOps(fake.vault as never, (f) => fake.vault.trash(f as never));
   });
 
-  it('createStub puis writeText sur un dotfile ne lève JAMAIS "File already exists"', async () => {
-    // Reproduit exactement la séquence materialize→hydrate qui plantait.
+  it('createStub then writeText on a dotfile NEVER throws "File already exists"', async () => {
+    // Reproduces exactly the materialize→hydrate sequence that used to crash.
     await ops.createStub('MonPlan/.leplan');
     await expect(ops.writeText('MonPlan/.leplan', '{"solde":100}')).resolves.toBeUndefined();
     expect(fake.disk.get('MonPlan/.leplan')).toBe('{"solde":100}');
   });
 
-  it('exists() voit un dotfile présent sur le disque (adapter), malgré l API Vault aveugle', async () => {
+  it('exists() sees a dotfile present on disk (adapter), despite the blind Vault API', async () => {
     fake.disk.set('MonPlan/.leplan', 'x');
     expect(await ops.exists('MonPlan/.leplan')).toBe(true);
     expect(await ops.exists('MonPlan/.absent')).toBe(false);
   });
 
-  it('createStub ne tronque pas un dotfile existant', async () => {
+  it('createStub does not truncate an existing dotfile', async () => {
     fake.disk.set('MonPlan/.leplan', 'contenu existant');
     await ops.createStub('MonPlan/.leplan');
     expect(fake.disk.get('MonPlan/.leplan')).toBe('contenu existant');
   });
 
-  it('readText / remove fonctionnent sur un dotfile', async () => {
+  it('readText / remove work on a dotfile', async () => {
     fake.disk.set('MonPlan/.leplan', 'lu');
     expect(await ops.readText('MonPlan/.leplan')).toBe('lu');
     await ops.remove('MonPlan/.leplan');
     expect(await ops.exists('MonPlan/.leplan')).toBe(false);
   });
 
-  it('writeBinary sur un dotfile passe par l adapter sans collision', async () => {
+  it('writeBinary on a dotfile goes through the adapter without collision', async () => {
     const buf = new Uint8Array([1, 2, 3]).buffer;
     await ops.createStub('MonPlan/.cache');
     await expect(ops.writeBinary('MonPlan/.cache', buf)).resolves.toBeUndefined();
     expect(fake.disk.get('MonPlan/.cache')).toBe(buf);
   });
 
-  it('chemin normal : comportement inchangé (passe par l API Vault, indexé)', async () => {
+  it('normal path: unchanged behavior (goes through the Vault API, indexed)', async () => {
     await ops.writeText('MonPlan/note.md', '# hi');
-    expect(fake.tracked.has('MonPlan/note.md')).toBe(true); // indexé par Obsidian
+    expect(fake.tracked.has('MonPlan/note.md')).toBe(true); // indexed by Obsidian
     expect(await ops.exists('MonPlan/note.md')).toBe(true);
     expect(await ops.readText('MonPlan/note.md')).toBe('# hi');
   });
 });
 
-describe('ObsidianVaultOps — refuse toute traversée de chemin (sécurité)', () => {
-  // Un nom Drive malveillant/mal formé ('..' ou contenant '/../') ne doit JAMAIS
-  // atteindre vault.adapter (écriture hors vault) ni l'API Vault — quelle que soit
-  // la méthode appelée. isIgnored() en amont doit déjà bloquer ces chemins, mais
-  // VaultOps refuse aussi en second rempart (défense en profondeur).
+describe('ObsidianVaultOps — rejects any path traversal (security)', () => {
+  // A malicious/malformed Drive name ('..' or containing '/../') must NEVER
+  // reach vault.adapter (write outside the vault) nor the Vault API — whatever
+  // method is called. isIgnored() upstream should already block these paths, but
+  // VaultOps also rejects as a second barrier (defense in depth).
   let fake: ReturnType<typeof fakeObsidian>;
   let ops: ObsidianVaultOps;
   beforeEach(() => {
@@ -157,17 +157,17 @@ describe('ObsidianVaultOps — refuse toute traversée de chemin (sécurité)', 
 
   const UNSAFE_PATHS = ['../../etc/passwd', 'dossier/../../../etc/passwd', 'dossier/..', 'dossier/./x'];
 
-  it.each(UNSAFE_PATHS)('writeText rejette %s sans jamais écrire', async (p) => {
-    await expect(ops.writeText(p, 'malveillant')).rejects.toThrow();
+  it.each(UNSAFE_PATHS)('writeText rejects %s without ever writing', async (p) => {
+    await expect(ops.writeText(p, 'malicious')).rejects.toThrow();
     expect(fake.disk.size).toBe(0);
   });
 
-  it.each(UNSAFE_PATHS)('createStub rejette %s sans jamais écrire', async (p) => {
+  it.each(UNSAFE_PATHS)('createStub rejects %s without ever writing', async (p) => {
     await expect(ops.createStub(p)).rejects.toThrow();
     expect(fake.disk.size).toBe(0);
   });
 
-  it.each(UNSAFE_PATHS)('writeBinary rejette %s sans jamais écrire', async (p) => {
+  it.each(UNSAFE_PATHS)('writeBinary rejects %s without ever writing', async (p) => {
     await expect(ops.writeBinary(p, new ArrayBuffer(0))).rejects.toThrow();
     expect(fake.disk.size).toBe(0);
   });
@@ -185,31 +185,31 @@ describe('ObsidianVaultOps — refuse toute traversée de chemin (sécurité)', 
   });
 });
 
-describe('listDir — dossiers dotés (régression : « 0 fichier téléversé »)', () => {
-  it('voit le contenu de .obsidian, là où listChildren est aveugle', async () => {
+describe('listDir — dotted folders (regression: "0 files uploaded")', () => {
+  it('sees the contents of .obsidian, where listChildren is blind', async () => {
     const { vault, disk } = fakeObsidian();
     disk.set('.obsidian/app.json', '{}');
     disk.set('.obsidian/plugins/dataview/data.json', '{}');
     const ops = new ObsidianVaultOps(vault as never, async () => {}, () => {});
 
-    // l'API Vault n'indexe pas les dotpaths → aveugle
+    // the Vault API does not index dotpaths → blind
     expect(ops.listChildren('.obsidian')).toEqual([]);
 
-    // listDir passe par vault.adapter → voit tout
+    // listDir goes through vault.adapter → sees everything
     const kids = await ops.listDir('.obsidian');
     expect(kids).toContainEqual({ name: 'app.json', isFolder: false });
     expect(kids).toContainEqual({ name: 'plugins', isFolder: true });
   });
 
-  it('renvoie une liste vide si le dossier n existe pas', async () => {
+  it('returns an empty list if the folder does not exist', async () => {
     const { vault } = fakeObsidian();
     const ops = new ObsidianVaultOps(vault as never, async () => {}, () => {});
     expect(await ops.listDir('.obsidian')).toEqual([]);
   });
 });
 
-describe('ObsidianVaultOps — suppressions faites par le plugin', () => {
-  it('remove et trashToVault marquent le chemin avant de supprimer ; trashToVault force le .trash du vault', async () => {
+describe('ObsidianVaultOps — deletions made by the plugin', () => {
+  it('remove and trashToVault mark the path before deleting; trashToVault forces the vault .trash', async () => {
     const fake = fakeObsidian();
     const marked: string[] = [];
     const trashFile = vi.fn(async () => {});
@@ -218,7 +218,7 @@ describe('ObsidianVaultOps — suppressions faites par le plugin', () => {
     await ops.writeText('a.md', 'x');
     await ops.writeText('b.md', 'y');
     await ops.remove('a.md');
-    expect(trashFile).toHaveBeenCalledTimes(1); // préférence de l'utilisateur
+    expect(trashFile).toHaveBeenCalledTimes(1); // user's preference
     await ops.trashToVault('b.md');
     expect(trashLocal).toHaveBeenCalledWith('b.md');
     expect(marked).toEqual(['a.md', 'b.md']);

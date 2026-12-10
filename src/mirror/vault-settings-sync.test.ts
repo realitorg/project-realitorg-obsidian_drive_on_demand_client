@@ -1,26 +1,26 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { isIgnored, setSyncVaultSettings, setConfigDir } from './tree-mirror';
 
-// Dans Obsidian, le plugin lit ce dossier dans Vault#configDir au chargement.
+// In Obsidian, the plugin reads this folder from Vault#configDir on load.
 setConfigDir('.obsidian');
 
-afterEach(() => setSyncVaultSettings(false)); // état par défaut
+afterEach(() => setSyncVaultSettings(false)); // default state
 
-describe('isIgnored — option « synchroniser les réglages du vault » DÉSACTIVÉE (défaut)', () => {
-  it('ignore tout .obsidian (comportement historique préservé)', () => {
+describe('isIgnored — "sync vault settings" option DISABLED (default)', () => {
+  it('ignores all of .obsidian (historical behavior preserved)', () => {
     expect(isIgnored('.obsidian/app.json')).toBe(true);
     expect(isIgnored('.obsidian/plugins/dataview/data.json')).toBe(true);
     expect(isIgnored('.obsidian')).toBe(true);
   });
 
-  it('ne touche pas aux notes normales', () => {
+  it('does not touch regular notes', () => {
     expect(isIgnored('notes/a.md')).toBe(false);
-    expect(isIgnored('.leplan')).toBe(false); // dotfile légitime hors .obsidian
+    expect(isIgnored('.leplan')).toBe(false); // legitimate dotfile outside .obsidian
   });
 });
 
-describe('isIgnored — option ACTIVÉE', () => {
-  it('synchronise les réglages Obsidian courants', () => {
+describe('isIgnored — option ENABLED', () => {
+  it('syncs the common Obsidian settings', () => {
     setSyncVaultSettings(true);
     for (const p of [
       '.obsidian/app.json',
@@ -35,27 +35,27 @@ describe('isIgnored — option ACTIVÉE', () => {
     }
   });
 
-  it('synchronise les réglages des AUTRES plugins (data.json inclus)', () => {
+  it('syncs the settings of OTHER plugins (data.json included)', () => {
     setSyncVaultSettings(true);
     expect(isIgnored('.obsidian/plugins/dataview/data.json')).toBe(false);
     expect(isIgnored('.obsidian/plugins/dataview/main.js')).toBe(false);
   });
 
-  it('EXCLUT toujours notre propre plugin (token OAuth + anti-boucle)', () => {
+  it('ALWAYS EXCLUDES our own plugin (OAuth token + anti-loop)', () => {
     setSyncVaultSettings(true);
     expect(isIgnored('.obsidian/plugins/drive-on-demand/data.json')).toBe(true);
     expect(isIgnored('.obsidian/plugins/drive-on-demand/main.js')).toBe(true);
     expect(isIgnored('.obsidian/plugins/drive-on-demand')).toBe(true);
-    expect(isIgnored('.obsidian/plugins/google-drive-fod/data.json')).toBe(true); // ancien id
+    expect(isIgnored('.obsidian/plugins/google-drive-fod/data.json')).toBe(true); // legacy id
   });
 
-  it('EXCLUT les fichiers de disposition propres à l appareil', () => {
+  it('EXCLUDES device-specific layout files', () => {
     setSyncVaultSettings(true);
     expect(isIgnored('.obsidian/workspace.json')).toBe(true);
     expect(isIgnored('.obsidian/workspace-mobile.json')).toBe(true);
   });
 
-  it('la sécurité anti-traversée reste prioritaire', () => {
+  it('traversal protection stays a priority', () => {
     setSyncVaultSettings(true);
     expect(isIgnored('.obsidian/../../etc/passwd')).toBe(true);
     expect(isIgnored('notes/../../x')).toBe(true);

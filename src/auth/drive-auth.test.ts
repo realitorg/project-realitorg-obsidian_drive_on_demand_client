@@ -20,7 +20,7 @@ function jsonResponse(status: number, body: unknown): HttpResponse {
 }
 
 describe('ObsidianDriveAuth', () => {
-  it('throw NEED_INTERACTIVE_AUTH sans refresh token', async () => {
+  it('throws NEED_INTERACTIVE_AUTH without a refresh token', async () => {
     const auth = new ObsidianDriveAuth({
       http: vi.fn<HttpFn>(),
       store: memoryStore(),
@@ -29,7 +29,7 @@ describe('ObsidianDriveAuth', () => {
     await expect(auth.getAccessToken()).rejects.toThrow('NEED_INTERACTIVE_AUTH');
   });
 
-  it('échange le refresh token contre un access token via le broker', async () => {
+  it('exchanges the refresh token for an access token via the broker', async () => {
     const store = memoryStore();
     await store.setRefresh('1//rt');
     const http = vi.fn(async () => jsonResponse(200, { access_token: 'AT', expires_in: 3599 })) as unknown as HttpFn;
@@ -44,7 +44,7 @@ describe('ObsidianDriveAuth', () => {
     }));
   });
 
-  it('met en cache l access token et ne rappelle pas le broker avant expiration', async () => {
+  it('caches the access token and does not call the broker again before expiry', async () => {
     const store = memoryStore();
     await store.setRefresh('1//rt');
     const http = vi.fn(async () => jsonResponse(200, { access_token: 'AT', expires_in: 3599 })) as unknown as HttpFn;
@@ -55,7 +55,7 @@ describe('ObsidianDriveAuth', () => {
     expect(http).toHaveBeenCalledTimes(1);
   });
 
-  it('accès révoqué (invalid_grant) : oublie le refresh et demande de se reconnecter', async () => {
+  it('revoked access (invalid_grant): forgets the refresh and asks to reconnect', async () => {
     const store = memoryStore();
     await store.setRefresh('1//rt');
     const http = vi.fn(async () => jsonResponse(400, { error: 'invalid_grant' })) as unknown as HttpFn;
@@ -66,7 +66,7 @@ describe('ObsidianDriveAuth', () => {
     await expect(auth.getAccessToken()).rejects.toThrow('NEED_INTERACTIVE_AUTH');
   });
 
-  it('panne passagère du serveur (500, 502…) : garde le refresh, réessaie plus tard', async () => {
+  it('transient server failure (500, 502…): keeps the refresh, retries later', async () => {
     const store = memoryStore();
     await store.setRefresh('1//rt');
     const http = vi.fn()
@@ -81,14 +81,14 @@ describe('ObsidianDriveAuth', () => {
     expect(await auth.getAccessToken()).toBe('AT');
   });
 
-  it('setRefreshFromClaim persiste le token', async () => {
+  it('setRefreshFromClaim persists the token', async () => {
     const store = memoryStore();
     const auth = new ObsidianDriveAuth({ http: vi.fn<HttpFn>(), store, brokerBase: 'https://broker' });
     await auth.setRefreshFromClaim('1//claimed');
     expect(await store.getRefresh()).toBe('1//claimed');
   });
 
-  it('mode BYO : rafraîchit DIRECTEMENT chez Google (pas le broker) avec les identifiants de l utilisateur', async () => {
+  it('BYO mode: refreshes DIRECTLY with Google (not the broker) using the user credentials', async () => {
     const store = memoryStore();
     await store.setRefresh('1//rt');
     const http = vi.fn(async () => jsonResponse(200, { access_token: 'BYO_AT', expires_in: 3599 })) as unknown as HttpFn;
@@ -99,7 +99,7 @@ describe('ObsidianDriveAuth', () => {
 
     const token = await auth.getAccessToken();
     expect(token).toBe('BYO_AT');
-    // appel Google direct, pas le broker
+    // direct Google call, not the broker
     const call = vi.mocked(http).mock.calls[0][0];
     expect(call.url).toBe('https://oauth2.googleapis.com/token');
     expect(call.url).not.toContain('broker');

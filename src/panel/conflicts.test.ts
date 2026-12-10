@@ -19,7 +19,7 @@ function fakeVault(files: Record<string, string>) {
 const C: ConflictPair = { original: 'n.md', copy: 'n (conflit L).md', label: 'L' };
 
 describe('findConflicts', () => {
-  it('seulement les copies dont la note existe, plus récentes d\'abord', () => {
+  it('only copies whose note exists, most recent first', () => {
     expect(findConflicts([
       'n.md', 'n (conflit 2026-01-01_00-00-00).md', 'n (conflit 2026-02-01_00-00-00).md',
       'orpheline (conflit 2026-01-01_00-00-00).md', 'autre.md',
@@ -28,7 +28,7 @@ describe('findConflicts', () => {
 });
 
 describe('ConflictResolver', () => {
-  it('garder cet appareil : copie à la corbeille, note envoyée', async () => {
+  it('keep this device: copy trashed, note sent', async () => {
     const v = fakeVault({ 'n.md': 'local', [C.copy]: 'drive' });
     await v.resolver.keepLocal(C);
     expect(v.files).toEqual({ 'n.md': 'local' });
@@ -36,14 +36,14 @@ describe('ConflictResolver', () => {
     expect(v.pushed).toEqual(['n.md']);
   });
 
-  it('garder le drive : la note prend la version du drive', async () => {
+  it('keep the drive: the note takes the drive version', async () => {
     const v = fakeVault({ 'n.md': 'local', [C.copy]: 'drive' });
     await v.resolver.keepRemote(C);
     expect(v.files).toEqual({ 'n.md': 'drive' });
     expect(v.pushed).toEqual(['n.md']);
   });
 
-  it('garder les deux : la copie est renommée, refus si le nom est pris', async () => {
+  it('keep both: the copy is renamed, refused if the name is taken', async () => {
     const v = fakeVault({ 'n.md': 'local', [C.copy]: 'drive' });
     await expect(v.resolver.keepBoth(C, 'n.md')).rejects.toThrow('existe déjà');
     await v.resolver.keepBoth(C, 'n drive.md');
@@ -51,7 +51,7 @@ describe('ConflictResolver', () => {
     expect(v.trashed).toEqual([]);
   });
 
-  it('fusionner : version du drive ajoutée sous la note', async () => {
+  it('merge: drive version appended under the note', async () => {
     const v = fakeVault({ 'n.md': 'local\n', [C.copy]: 'drive' });
     await v.resolver.merge(C, '--- drive ---');
     expect(v.files).toEqual({ 'n.md': 'local\n\n--- drive ---\n\ndrive' });
@@ -63,20 +63,20 @@ describe('resolveAll', () => {
   const old: ConflictPair = { original: 'n.md', copy: 'n (conflit 2026-01-01_00-00-00).md', label: '2026-01-01_00-00-00' };
   const recent: ConflictPair = { original: 'n.md', copy: 'n (conflit 2026-02-01_00-00-00).md', label: '2026-02-01_00-00-00' };
 
-  it('garder le drive : la copie la plus récente gagne, les autres sont supprimées', async () => {
-    const v = fakeVault({ 'n.md': 'local', [old.copy]: 'ancien', [recent.copy]: 'récent' });
+  it('keep the drive: the most recent copy wins, the others are deleted', async () => {
+    const v = fakeVault({ 'n.md': 'local', [old.copy]: 'old', [recent.copy]: 'recent' });
     expect(await resolveAll(v.resolver, [old, recent], 'remote')).toEqual({ resolved: 2, failed: 0 });
-    expect(v.files).toEqual({ 'n.md': 'récent' });
+    expect(v.files).toEqual({ 'n.md': 'recent' });
   });
 
-  it('garder cet appareil : toutes les copies supprimées, note intacte', async () => {
-    const v = fakeVault({ 'n.md': 'local', [old.copy]: 'ancien', [recent.copy]: 'récent' });
+  it('keep this device: all copies deleted, note untouched', async () => {
+    const v = fakeVault({ 'n.md': 'local', [old.copy]: 'old', [recent.copy]: 'recent' });
     await resolveAll(v.resolver, [old, recent], 'local');
     expect(v.files).toEqual({ 'n.md': 'local' });
   });
 
-describe('ConflictResolver, binaires', () => {
-  it('garder le drive pour un PDF : copie octet pour octet', async () => {
+describe('ConflictResolver, binaries', () => {
+  it('keep the drive for a PDF: byte-for-byte copy', async () => {
     const pdf: ConflictPair = { original: 'd.pdf', copy: 'd (conflit L).pdf', label: 'L' };
     const v = fakeVault({ 'd.pdf': 'local', [pdf.copy]: 'drive' });
     await v.resolver.keepRemote(pdf);

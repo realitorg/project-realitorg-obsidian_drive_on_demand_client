@@ -8,10 +8,10 @@ export interface TreeNode {
   name: string;
   path: string;
   isFolder: boolean;
-  /** Présent uniquement pour les nœuds venant de Drive ; absent pour les nœuds « local-only ». */
+  /** Present only for nodes coming from Drive; absent for "local-only" nodes. */
   meta?: DriveMeta;
-  /** Vrai si le fichier/dossier existe en LOCAL mais pas (encore) sur Drive — affiché grisé,
-   *  case = « téléverser ». Ces nœuds ont un id synthétique `local:<path>` et pas de meta. */
+  /** True if the file/folder exists LOCALLY but not (yet) on Drive — displayed greyed out,
+   *  checkbox = "upload". These nodes have a synthetic id `local:<path>` and no meta. */
   localOnly?: boolean;
 }
 
@@ -20,13 +20,13 @@ export function isLocalId(id: string): boolean {
   return id.startsWith(LOCAL_ID_PREFIX);
 }
 
-/** Modèle de l'arbre Drive avec cache PERSISTANT (survit au redémarrage) et repli
- *  hors-ligne. Le cache stocke les métadonnées brutes (DriveMeta) par identifiant de
- *  dossier — indépendantes du chemin, donc valides quel que soit le dossier de travail ;
- *  les chemins sont recalculés à chaque `loadChildren` à partir de `parentPath`. */
+/** Drive tree model with a PERSISTENT cache (survives restarts) and an offline
+ *  fallback. The cache stores the raw metadata (DriveMeta) by folder
+ *  id — independent of the path, hence valid whatever the working folder;
+ *  paths are recomputed on every `loadChildren` from `parentPath`. */
 export class DriveTreeModel {
   private cache = new Map<string, DriveMeta[]>();
-  private stale = new Set<string>(); // dossiers à refetch (invalidés) sans perdre le cache offline
+  private stale = new Set<string>(); // folders to refetch (invalidated) without losing the offline cache
   private expanded = new Set<string>();
   private offline = false;
 
@@ -34,12 +34,12 @@ export class DriveTreeModel {
     private drive: DriveClient,
     private adapter?: PersistAdapter,
     private onStatus?: (offline: boolean) => void,
-    /** Liste les enfants LOCAUX d'un dossier du vault — pour afficher les fichiers
-     *  présents en local mais absents de Drive (« local-only », grisés). */
+    /** Lists the LOCAL children of a vault folder — to show the files
+     *  present locally but missing from Drive ("local-only", greyed out). */
     private listLocal?: (path: string) => { name: string; isFolder: boolean }[],
   ) {}
 
-  /** Recharge le cache persisté (au démarrage). Sans adapter : no-op. */
+  /** Reloads the persisted cache (at startup). Without an adapter: no-op. */
   async load(): Promise<void> {
     if (!this.adapter) return;
     const d = await this.adapter.load();
@@ -72,7 +72,7 @@ export class DriveTreeModel {
   }
 
   async loadChildren(folderId: string, parentPath: string): Promise<TreeNode[]> {
-    // Dossier « local-only » (pas sur Drive) : aucun appel Drive, uniquement le contenu local.
+    // "Local-only" folder (not on Drive): no Drive call, only the local content.
     if (isLocalId(folderId)) {
       return this.sortNodes(this.localOnlyNodes(parentPath, new Set()));
     }
@@ -87,9 +87,9 @@ export class DriveTreeModel {
         this.setOffline(false);
         await this.persist();
       } catch (e) {
-        // Un problème d'AUTH (non connecté) n'est PAS du hors-ligne : on le laisse remonter.
+        // An AUTH problem (not connected) is NOT offline: let it propagate.
         if (String(e).includes('NEED_INTERACTIVE_AUTH')) throw e;
-        // Réseau/Drive injoignable : repli sur le cache si on en a un, sinon on remonte l'erreur.
+        // Network/Drive unreachable: fall back to the cache if we have one, otherwise rethrow the error.
         this.setOffline(true);
         if (!cached) throw e;
         metas = cached;
@@ -100,7 +100,7 @@ export class DriveTreeModel {
     return this.mergeWithLocal(metas, parentPath);
   }
 
-  /** Fusionne les nœuds Drive avec les fichiers LOCAUX absents de Drive (grisés). */
+  /** Merges the Drive nodes with the LOCAL files missing from Drive (greyed out). */
   private mergeWithLocal(metas: DriveMeta[], parentPath: string): TreeNode[] {
     const driveNodes: TreeNode[] = metas
       .map((m) => ({
@@ -111,9 +111,9 @@ export class DriveTreeModel {
         meta: m,
       }))
       .filter((n) => !isIgnored(n.path));
-    // Comparaison NFC des deux côtés : Drive renvoie souvent du NFD (upload macOS via Drive
-    // Desktop), Obsidian du NFC → sans ça, un fichier présent des deux côtés apparaîtrait à
-    // tort « local-only » et son téléversement créerait un DOUBLON sur Drive.
+    // NFC comparison on both sides: Drive often returns NFD (macOS upload via Drive
+    // Desktop), Obsidian NFC → without this, a file present on both sides would wrongly appear
+    // as "local-only" and uploading it would create a DUPLICATE on Drive.
     const driveNames = new Set(driveNodes.map((n) => toNfc(n.name)));
     return this.sortNodes([...driveNodes, ...this.localOnlyNodes(parentPath, driveNames)]);
   }
@@ -136,14 +136,14 @@ export class DriveTreeModel {
     });
   }
 
-  /** Enfants d'après le cache seul, sans appel Drive ; undefined si le dossier n'a
-   *  jamais été listé. */
+  /** Children from the cache alone, without a Drive call; undefined if the folder was
+   *  never listed. */
   cachedChildren(folderId: string, parentPath: string): TreeNode[] | undefined {
     const cached = this.cache.get(folderId);
     return cached && this.mergeWithLocal(cached, parentPath);
   }
 
-  /** Vrai si le cache du dossier vient d'être relu sur Drive (ni absent, ni invalidé). */
+  /** True if the folder cache was just re-read from Drive (neither absent nor invalidated). */
   isFresh(folderId: string): boolean {
     return this.cache.has(folderId) && !this.stale.has(folderId);
   }
@@ -156,15 +156,15 @@ export class DriveTreeModel {
     else this.expanded.add(path);
   }
 
-  /** Force un refetch au prochain loadChildren SANS jeter le cache (préservé pour le
-   *  repli hors-ligne si le refetch échoue). */
+  /** Forces a refetch on the next loadChildren WITHOUT discarding the cache (kept for the
+   *  offline fallback if the refetch fails). */
   invalidate(folderId: string): void {
     this.stale.add(folderId);
   }
 
-  /** Comme `invalidate`, mais pour TOUS les dossiers déjà en cache : sans ça, un
-   *  renommage/déplacement fait sur Drive dans un SOUS-dossier n'apparaît jamais
-   *  dans le panneau (le cache d'un sous-dossier est persistant et n'expire pas). */
+  /** Like `invalidate`, but for ALL folders already in the cache: without it, a
+   *  rename/move done on Drive in a SUBFOLDER never shows up
+   *  in the panel (a subfolder's cache is persistent and never expires). */
   invalidateAll(): void {
     for (const id of this.cache.keys()) this.stale.add(id);
   }

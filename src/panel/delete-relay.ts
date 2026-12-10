@@ -3,20 +3,20 @@ import type { SelectiveSyncState } from './selective-sync-state';
 import { untrackPaths } from '../mirror/reindex';
 import { toNfc } from '../util/nfc';
 
-/** Au-delà, une suppression n'est répercutée de l'autre côté qu'après confirmation :
- *  protège contre une suppression massive involontaire (ou un bug du plugin). */
+/** Beyond this, a deletion is only propagated to the other side after confirmation:
+ *  protects against an unintended mass deletion (or a plugin bug). */
 export const MASS_DELETE_THRESHOLD = 10;
 
-/** Chemins de `paths` qui ne sont sous aucun autre : traiter un dossier suffit pour son contenu. */
+/** Paths of `paths` that are not under any other: handling a folder is enough for its content. */
 export function topLevel(paths: string[]): string[] {
   const unique = [...new Set(paths)];
   return unique.filter((p) => !unique.some((o) => o !== p && p.startsWith(o + '/')));
 }
 
-/** Suppressions locales faites par le plugin lui-même (désynchronisation, changement de
- *  dossier de travail, suppression venue de Drive). Obsidian émet pour elles le même
- *  événement `delete` qu'une suppression de l'utilisateur : elles ne doivent jamais partir
- *  vers Drive. Une marque couvre le chemin et tout son sous-arbre, et expire après `ttlMs`. */
+/** Local deletions made by the plugin itself (unsyncing, working folder change,
+ *  deletion coming from Drive). Obsidian emits the same `delete` event for them as for
+ *  a user deletion: they must never go out to Drive. A mark covers the path and its
+ *  whole subtree, and expires after `ttlMs`. */
 export class RecentRemovals {
   private marks = new Map<string, number>();
 
@@ -44,17 +44,17 @@ export interface LocalDeleteRelayOptions {
   drive: { trashFile(fileId: string): Promise<void> };
   outbox?: { all(): string[]; remove(path: string): Promise<void> };
   isPluginRemoval: (path: string) => boolean;
-  /** Plus de MASS_DELETE_THRESHOLD éléments : vrai si l'utilisateur confirme. */
+  /** More than MASS_DELETE_THRESHOLD items: true if the user confirms. */
   confirmMass: (count: number) => Promise<boolean>;
   delayMs?: number;
   onError?: (path: string, err: unknown) => void;
   onDone?: () => void;
 }
 
-/** Répercute sur Drive une suppression faite par l'utilisateur dans le vault : l'élément
- *  suivi part dans la corbeille Drive (récupérable 30 jours), jamais en suppression
- *  définitive. Les événements sont regroupés (`delayMs`) : supprimer un dossier en émet un
- *  par fichier, et le seuil de confirmation porte sur l'ensemble. */
+/** Propagates to Drive a deletion made by the user in the vault: the tracked item
+ *  goes to the Drive trash (recoverable for 30 days), never a permanent deletion.
+ *  Events are batched (`delayMs`): deleting a folder emits one per file, and the
+ *  confirmation threshold applies to the whole batch. */
 export class LocalDeleteRelay {
   private pending = new Set<string>();
   private timer?: number;
@@ -64,7 +64,7 @@ export class LocalDeleteRelay {
 
   onDelete(path: string): void {
     const np = toNfc(path);
-    // vérifié tout de suite, à l'émission : la marque d'une suppression du plugin expire
+    // checked right away, at emission: the mark of a plugin deletion expires
     if (this.opts.isPluginRemoval(np) || !this.isTracked(np)) return;
     this.pending.add(np);
     window.clearTimeout(this.timer);
@@ -84,8 +84,8 @@ export class LocalDeleteRelay {
     return this.opts.index.has(path) || this.opts.index.paths().some((p) => p.startsWith(path + '/'));
   }
 
-  /** Éléments suivis à mettre à la corbeille : le chemin lui-même s'il est suivi, sinon ses
-   *  descendants suivis les plus hauts (dossier local jamais indexé, contenu suivi). */
+  /** Tracked items to trash: the path itself if tracked, otherwise its topmost tracked
+   *  descendants (local folder never indexed, tracked content). */
   private targets(paths: string[]): string[] {
     const all = this.opts.index.paths();
     return topLevel(paths.flatMap((p) => (this.opts.index.has(p) ? [p] : all.filter((q) => q.startsWith(p + '/')))));
@@ -101,7 +101,7 @@ export class LocalDeleteRelay {
         try {
           await this.opts.drive.trashFile(entry.driveId);
         } catch (e) {
-          this.opts.onError?.(p, e); // le fichier reste sur Drive : rien n'est perdu
+          this.opts.onError?.(p, e); // the file stays on Drive: nothing is lost
         }
       }
       for (const q of this.opts.outbox?.all() ?? []) {

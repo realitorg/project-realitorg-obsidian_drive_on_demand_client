@@ -12,12 +12,12 @@ function ad() {
 }
 
 describe('OutboxStore', () => {
-  it('add / remove / all, dédupliqué', async () => {
+  it('add / remove / all, deduplicated', async () => {
     const { a } = ad();
     const o = new OutboxStore(a);
     await o.load();
     await o.add('a.md');
-    await o.add('a.md'); // dédup
+    await o.add('a.md'); // dedup
     await o.add('b.md');
     expect(o.all().sort()).toEqual(['a.md', 'b.md']);
     expect(o.has('a.md')).toBe(true);
@@ -25,7 +25,7 @@ describe('OutboxStore', () => {
     expect(o.all()).toEqual(['b.md']);
   });
 
-  it('persiste et relit au redémarrage (aucune modif en attente perdue)', async () => {
+  it('persists and reloads on restart (no pending change lost)', async () => {
     const { a } = ad();
     const o1 = new OutboxStore(a);
     await o1.load();

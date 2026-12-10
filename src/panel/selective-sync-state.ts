@@ -3,11 +3,11 @@ import { toNfc } from '../util/nfc';
 
 export type CheckState = 'checked' | 'partial' | 'unchecked';
 
-/** Source de vérité : `synced` (fichiers matérialisés). `full` = raffinement
- *  d'affichage (dossiers montrés « pleins »). Persisté sous les clés `syncedFiles` et `fullFolders`.
- *  Toutes les clés sont normalisées NFC : les noms venant de Drive peuvent être en NFD
- *  (upload macOS via Drive Desktop) alors qu'Obsidian donne du NFC → sans normalisation
- *  commune, un fichier synchronisé n'est plus reconnu (cf. util/nfc). */
+/** Source of truth: `synced` (materialized files). `full` = display
+ *  refinement (folders shown as "full"). Persisted under the keys `syncedFiles` and `fullFolders`.
+ *  All keys are NFC-normalized: names coming from Drive may be NFD
+ *  (macOS upload via Drive Desktop) while Obsidian gives NFC → without a common
+ *  normalization, a synced file is no longer recognized (see util/nfc). */
 export class SelectiveSyncState {
   private synced = new Set<string>();
   private full = new Set<string>();
@@ -18,7 +18,7 @@ export class SelectiveSyncState {
     const d = await this.adapter.load();
     const sf = d.syncedFiles;
     const ff = d.fullFolders;
-    // normalise NFC au chargement → migre les clés NFD historiques
+    // normalize to NFC on load → migrates legacy NFD keys
     this.synced = new Set(Array.isArray(sf) ? (sf as string[]).map(toNfc) : []);
     this.full = new Set(Array.isArray(ff) ? (ff as string[]).map(toNfc) : []);
   }
@@ -42,9 +42,9 @@ export class SelectiveSyncState {
     return [...this.full];
   }
 
-  /** Le chemin est-il un dossier « plein » (synchronisé en entier), ou situé sous un tel
-   *  dossier ? Sert à décider si un NOUVEAU fichier apparu sur Drive doit être matérialisé
-   *  automatiquement (oui si son dossier parent est full-sync). */
+  /** Is the path a "full" folder (synced in its entirety), or located under such a
+   *  folder? Used to decide whether a NEW file that appeared on Drive must be materialized
+   *  automatically (yes if its parent folder is full-sync). */
   isUnderFullFolder(path: string): boolean {
     const np = toNfc(path);
     if (this.full.has(np)) return true;
@@ -112,8 +112,8 @@ export class SelectiveSyncState {
     await this.persist();
   }
 
-  /** Oublie `path` et son sous-arbre (fichiers et dossiers pleins) sans rétrograder ses
-   *  parents : un élément supprimé ne rend pas « partiel » le dossier qui le contenait. */
+  /** Forgets `path` and its subtree (files and full folders) without demoting its
+   *  parents: a deleted item does not make the folder that contained it "partial". */
   async forget(path: string): Promise<void> {
     const np = toNfc(path);
     const under = (s: string) => s === np || s.startsWith(np + '/');
@@ -122,10 +122,10 @@ export class SelectiveSyncState {
     await this.persist();
   }
 
-  /** Oublie les entrées sous `folderPath` dont l'enfant direct n'existe plus nulle part
-   *  (`childNames` : noms NFC présents sur Drive ou en local). Un fichier supprimé ou
-   *  renommé ailleurs avant d'être suivi laissait son dossier « partiel » sans enfant.
-   *  Vrai si quelque chose a été oublié. */
+  /** Forgets the entries under `folderPath` whose direct child no longer exists anywhere
+   *  (`childNames`: NFC names present on Drive or locally). A file deleted or
+   *  renamed elsewhere before being tracked used to leave its folder "partial" with no child.
+   *  True if something was forgotten. */
   async pruneMissingChildren(folderPath: string, childNames: Set<string>): Promise<boolean> {
     const p = toNfc(folderPath) + '/';
     let changed = false;
@@ -141,7 +141,7 @@ export class SelectiveSyncState {
     return changed;
   }
 
-  /** Remet tout l'état à zéro (ex. changement de dossier de travail). */
+  /** Resets all state (e.g. working folder change). */
   async clear(): Promise<void> {
     this.synced.clear();
     this.full.clear();

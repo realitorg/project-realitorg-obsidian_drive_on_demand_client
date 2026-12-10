@@ -1,47 +1,47 @@
-// Interfaces étroites (testabilité) — satisfaites structurellement par PullManager/PushManager.
+// Narrow interfaces (testability) — structurally satisfied by PullManager/PushManager.
 interface SchedulerPull {
   refreshFile(path: string): Promise<unknown>;
 }
 interface SchedulerPush {
   flushPending(): Promise<void>;
-  /** Envoie les modifications locales qu'aucun événement n'a signalées. */
+  /** Sends the local changes that no event reported. */
   pushDirty?(): Promise<void>;
 }
 
 export interface SyncSchedulerOptions {
   pull: SchedulerPull;
   push: SchedulerPush;
-  /** Chemins des notes actuellement OUVERTES dans l'espace de travail (déjà normalisés NFC). */
+  /** Paths of the notes currently OPEN in the workspace (already NFC-normalized). */
   getOpenPaths: () => string[];
-  /** Vrai si le chemin est une note synchronisée (sinon rien à tirer). */
+  /** True if the path is a synchronized note (otherwise nothing to pull). */
   isSynced: (path: string) => boolean;
   isOnline: () => boolean;
   intervalMs?: number;
-  /** Balayage complet (renommages/déplacements/contenu de TOUS les fichiers synchronisés),
-   *  exécuté périodiquement — toutes les `fullScanEvery` itérations. */
+  /** Full scan (renames/moves/content of ALL synchronized files),
+   *  run periodically — every `fullScanEvery` iterations. */
   fullScan?: () => Promise<void>;
   fullScanEvery?: number;
   onError?: (err: unknown) => void;
-  /** Fin d'un tick : réussi (`err` absent) ou en échec. */
+  /** End of a tick: succeeded (`err` absent) or failed. */
   onTick?: (err?: unknown) => void;
 }
 
-/** Synchronisation périodique CIBLÉE :
- *  - local → Drive : renvoie les modifs locales en attente (livret, résilience hors-ligne).
- *  - Drive → local : rafraîchit UNIQUEMENT les notes actuellement ouvertes (et synchronisées),
- *    pour qu'une note affichée reflète une édition faite ailleurs — sans scanner tout le reste.
- *  Les autres notes sont rafraîchies à leur ouverture (pull-on-open). Pausé hors-ligne. */
+/** TARGETED periodic synchronization:
+ *  - local → Drive: resends pending local changes (outbox, offline resilience).
+ *  - Drive → local: refreshes ONLY the currently open (and synchronized) notes,
+ *    so that a displayed note reflects an edit made elsewhere — without scanning everything else.
+ *  Other notes are refreshed when opened (pull-on-open). Paused while offline. */
 export class SyncScheduler {
   private running = false;
   private ticks = 0;
   private timer?: number;
-  /** Tick forcé demandé pendant qu'un autre tournait ou hors ligne : fait au suivant. */
+  /** Forced tick requested while another one was running or while offline: done at the next one. */
   private forcePending = false;
 
   constructor(private opts: SyncSchedulerOptions) {}
 
-  /** `forceFullScan` : balayage complet tout de suite (retour dans l'app), sans attendre
-   *  son tour. */
+  /** `forceFullScan`: full scan right away (return to the app), without waiting
+   *  for its turn. */
   async tick(forceFullScan = false): Promise<void> {
     if (forceFullScan) this.forcePending = true;
     if (this.running || !this.opts.isOnline()) return;
@@ -51,33 +51,33 @@ export class SyncScheduler {
     let failure: unknown;
     try {
       this.ticks++;
-      await this.opts.push.flushPending(); // local → Drive (rattrapage hors-ligne)
+      await this.opts.push.flushPending(); // local → Drive (offline catch-up)
       for (const path of this.opts.getOpenPaths()) {
         if (!this.opts.isSynced(path)) continue;
         try {
           await this.opts.pull.refreshFile(path);
         } catch (e) {
           failure = e;
-          this.opts.onError?.(e); // une note en échec ne bloque ni les autres ni le balayage
+          this.opts.onError?.(e); // a failing note blocks neither the others nor the scan
         }
       }
-      // départ et retour dans l'app : rattrape les modifs locales sans événement
+      // start and return to the app: catches up local changes that had no event
       if (force || this.ticks === 1) await this.opts.push.pushDirty?.();
-      // balayage complet : dès le 1er tick (établit le point de référence), puis périodiquement
+      // full scan: from the 1st tick (establishes the reference point), then periodically
       const every = this.opts.fullScanEvery ?? 12;
       if (this.opts.fullScan && (force || this.ticks === 1 || this.ticks % every === 0)) {
         await this.opts.fullScan();
       }
     } catch (e) {
       failure = e;
-      this.opts.onError?.(e); // ex. bascule hors-ligne en plein tick — le tick suivant réessaie
+      this.opts.onError?.(e); // e.g. going offline mid-tick — the next tick retries
     } finally {
       this.running = false;
       this.opts.onTick?.(failure);
     }
   }
 
-  /** Démarre la minuterie (+ un tick immédiat). */
+  /** Starts the timer (+ an immediate tick). */
   start(): void {
     void this.tick();
     this.timer = window.setInterval(() => void this.tick(), this.opts.intervalMs ?? 5000);

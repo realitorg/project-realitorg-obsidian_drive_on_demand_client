@@ -1,7 +1,7 @@
 // src/util/cancel-token.ts
 export class CancelledError extends Error {
   constructor() {
-    super('Annulé par l\'utilisateur');
+    super('Cancelled by the user');
     this.name = 'CancelledError';
   }
 }

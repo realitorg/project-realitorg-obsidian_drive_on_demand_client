@@ -1,9 +1,9 @@
 export type DiffLine = { kind: 'same' | 'local' | 'remote'; text: string };
 
-/** Au-delà, pas de calcul ligne à ligne (mémoire sur mobile) : tout local puis tout distant. */
+/** Beyond this, no line-by-line computation (mobile memory): all local, then all remote. */
 const MAX_CELLS = 4_000_000;
 
-/** Différences ligne par ligne entre la version locale et la version distante (LCS). */
+/** Line-by-line differences between the local and remote versions (LCS). */
 export function diffLines(local: string, remote: string): DiffLine[] {
   const a = local.split('\n');
   const b = remote.split('\n');

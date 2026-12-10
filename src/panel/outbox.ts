@@ -1,8 +1,8 @@
 import type { PersistAdapter } from '../auth/token-store';
 
-/** Livret persistant des fichiers dont le push local → Drive n'a pas (encore) abouti
- *  (typiquement : modifiés hors-ligne). Survit au redémarrage. Le planificateur le vide
- *  au retour en ligne / à chaque tick. Garantit qu'aucune modif locale n'est perdue. */
+/** Persistent outbox of files whose local → Drive push has not (yet) succeeded
+ *  (typically: modified offline). Survives a restart. The scheduler drains it
+ *  when back online / on every tick. Guarantees no local change is lost. */
 export class OutboxStore {
   private pending = new Set<string>();
 

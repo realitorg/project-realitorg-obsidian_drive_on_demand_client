@@ -28,13 +28,13 @@ async function setup(extra: Partial<LocalDeleteRelayOptions> = {}) {
 }
 
 describe('topLevel', () => {
-  it('garde les chemins qui ne sont sous aucun autre, sans doublon', () => {
+  it('keeps the paths that are not under any other, without duplicates', () => {
     expect(topLevel(['a/b', 'a', 'c', 'c', 'ab'])).toEqual(['a', 'c', 'ab']);
   });
 });
 
 describe('RecentRemovals', () => {
-  it('couvre le chemin marqué et son sous-arbre, pas un voisin au préfixe proche', () => {
+  it('covers the marked path and its subtree, not a neighbour with a similar prefix', () => {
     const r = new RecentRemovals();
     r.mark('dir');
     expect(r.covers('dir')).toBe(true);
@@ -42,7 +42,7 @@ describe('RecentRemovals', () => {
     expect(r.covers('dir2/a.md')).toBe(false);
   });
 
-  it('la marque expire', () => {
+  it('the mark expires', () => {
     let now = 0;
     const r = new RecentRemovals(() => now, 1000);
     r.mark('a.md');
@@ -52,7 +52,7 @@ describe('RecentRemovals', () => {
 });
 
 describe('LocalDeleteRelay', () => {
-  it('suppression locale d un fichier suivi → corbeille Drive, plus suivi, parent reste plein', async () => {
+  it('local deletion of a tracked file → Drive trash, no longer tracked, parent stays full', async () => {
     const { relay, drive, index, state } = await setup();
     relay.onDelete('dir/a.md');
     await relay.flush();
@@ -62,7 +62,7 @@ describe('LocalDeleteRelay', () => {
     expect(state.folderState('dir')).toBe('checked');
   });
 
-  it('dossier supprimé (un événement par élément) → une seule corbeille Drive, celle du dossier', async () => {
+  it('deleted folder (one event per item) → a single Drive trash, of the folder', async () => {
     const { relay, drive, index } = await setup();
     relay.onDelete('dir/a.md');
     relay.onDelete('dir/b.md');
@@ -73,24 +73,24 @@ describe('LocalDeleteRelay', () => {
     expect(index.paths()).toEqual([]);
   });
 
-  it('suppression faite par le plugin (désynchronisation) → jamais envoyée à Drive', async () => {
+  it('deletion made by the plugin (unsyncing) → never sent to Drive', async () => {
     const { relay, drive, removals, index } = await setup();
-    removals.mark('dir'); // comme ObsidianVaultOps.remove avant de supprimer
+    removals.mark('dir'); // like ObsidianVaultOps.remove before deleting
     relay.onDelete('dir/a.md');
     relay.onDelete('dir');
     await relay.flush();
     expect(drive.trashFile).not.toHaveBeenCalled();
-    expect(index.has('dir')).toBe(true); // l'appelant (désync) gère lui-même l'index
+    expect(index.has('dir')).toBe(true); // the caller (unsync) manages the index itself
   });
 
-  it('élément non suivi → ignoré', async () => {
+  it('untracked item → ignored', async () => {
     const { relay, drive } = await setup();
     relay.onDelete('ailleurs/x.md');
     await relay.flush();
     expect(drive.trashFile).not.toHaveBeenCalled();
   });
 
-  it('plus de 10 éléments refusés → rien sur Drive, plus suivis', async () => {
+  it('more than 10 items refused → nothing on Drive, no longer tracked', async () => {
     const confirmMass = vi.fn(async () => false);
     const { relay, drive, index } = await setup({ confirmMass });
     for (let k = 0; k < 11; k++) await index.set(`n${k}.md`, fileEntry(`N${k}`));
@@ -101,7 +101,7 @@ describe('LocalDeleteRelay', () => {
     expect(index.has('n0.md')).toBe(false);
   });
 
-  it('10 éléments → pas de confirmation', async () => {
+  it('10 items → no confirmation', async () => {
     const { relay, drive, index, confirmMass } = await setup();
     for (let k = 0; k < 10; k++) await index.set(`n${k}.md`, fileEntry(`N${k}`));
     for (let k = 0; k < 10; k++) relay.onDelete(`n${k}.md`);
@@ -110,7 +110,7 @@ describe('LocalDeleteRelay', () => {
     expect(drive.trashFile).toHaveBeenCalledTimes(10);
   });
 
-  it('échec Drive (hors ligne) → signalé, le fichier reste sur Drive', async () => {
+  it('Drive failure (offline) → reported, the file stays on Drive', async () => {
     const onError = vi.fn();
     const drive = { trashFile: vi.fn(async () => { throw new Error('offline'); }) };
     const { relay } = await setup({ drive, onError });

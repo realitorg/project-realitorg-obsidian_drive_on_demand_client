@@ -1,5 +1,5 @@
-/** MD5 d'un contenu binaire, en hexadécimal : la même somme que le `md5Checksum` du drive,
- *  pour savoir sans rien télécharger si un fichier binaire a changé. */
+/** MD5 of binary content, in hexadecimal: the same sum as the drive's `md5Checksum`,
+ *  to know without downloading anything whether a binary file has changed. */
 const S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
   4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21];
 const K = Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 2 ** 32) >>> 0);

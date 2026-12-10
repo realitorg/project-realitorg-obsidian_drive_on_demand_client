@@ -15,7 +15,7 @@ const entry = (over: Partial<MirrorEntry> = {}): MirrorEntry => ({
 });
 
 describe('MirrorIndex', () => {
-  it('set/get/has round-trip et persiste', async () => {
+  it('set/get/has round-trip and persists', async () => {
     const { adapter, raw } = memAdapter();
     const idx = new MirrorIndex(adapter);
     await idx.load();
@@ -23,11 +23,11 @@ describe('MirrorIndex', () => {
     expect(idx.get('a/b.md')?.driveId).toBe('X');
     expect(idx.has('a/b.md')).toBe(true);
     expect(idx.has('nope')).toBe(false);
-    // persisté sous entries
+    // persisted under entries
     expect((raw.entries as Record<string, unknown>)['a/b.md']).toBeDefined();
   });
 
-  it('markHydrated passe hydrated à true', async () => {
+  it('markHydrated sets hydrated to true', async () => {
     const { adapter } = memAdapter();
     const idx = new MirrorIndex(adapter);
     await idx.load();
@@ -36,7 +36,7 @@ describe('MirrorIndex', () => {
     expect(idx.get('n.md')?.hydrated).toBe(true);
   });
 
-  it('load relit l état persisté', async () => {
+  it('load reloads the persisted state', async () => {
     const { adapter } = memAdapter();
     const a = new MirrorIndex(adapter);
     await a.load();

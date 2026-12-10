@@ -1,6 +1,6 @@
 import type { HttpFn } from '../http';
 
-/** Endpoint de tokens OAuth de Google (échange de code + refresh). */
+/** Google OAuth token endpoint (code exchange + refresh). */
 export const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
 
 export interface AppCredentials {
@@ -42,18 +42,18 @@ async function postForm(http: HttpFn, params: Record<string, string>): Promise<G
   try {
     j = res.json<GoogleTokenResponse>();
   } catch {
-    // réponse non JSON (proxy, panne) : détail = texte brut
+    // non-JSON response (proxy, outage): detail = raw text
   }
   if (res.status !== 200) {
-    // le code (invalid_grant…) reste dans le message : il décide d'une reconnexion
+    // the code (invalid_grant…) stays in the message: it decides whether to reconnect
     const detail = [j.error, j.error_description].filter(Boolean).join(': ') || res.text;
     throw new Error(`Google token ${res.status}: ${detail}`);
   }
   return j;
 }
 
-/** Échange le code d'autorisation contre un jeu de tokens (mode BYO : identifiants de
- *  l'utilisateur, échange direct avec Google — le broker n'a fait que rebondir le code). */
+/** Exchanges the authorization code for a set of tokens (BYO mode: the
+ *  user's credentials, direct exchange with Google — the broker only bounced the code). */
 export async function exchangeCodeForTokens(
   http: HttpFn,
   code: string,
@@ -73,8 +73,8 @@ export async function exchangeCodeForTokens(
   };
 }
 
-/** Rafraîchit un access token (mode BYO : appel direct à Google avec les identifiants
- *  de l'utilisateur, sans passer par le broker Real-IT). */
+/** Refreshes an access token (BYO mode: direct call to Google with the
+ *  user's credentials, without going through the Real-IT broker). */
 export async function refreshAccessToken(
   http: HttpFn,
   refreshToken: string,

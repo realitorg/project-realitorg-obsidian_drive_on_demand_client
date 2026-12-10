@@ -21,8 +21,8 @@ export class MirrorIndex {
   async load(): Promise<void> {
     const data = await this.adapter.load();
     const e = data.entries;
-    // normalise NFC les clés au chargement (migre les chemins NFD historiques venant de
-    // Drive/macOS), pour qu'elles matchent les chemins NFC d'Obsidian. Voir util/nfc.
+    // NFC-normalize the keys on load (migrates legacy NFD paths coming from
+    // Drive/macOS), so they match Obsidian's NFC paths. See util/nfc.
     this.entries = {};
     if (e && typeof e === 'object') {
       for (const [k, v] of Object.entries(e as Record<string, MirrorEntry>)) {
@@ -58,8 +58,8 @@ export class MirrorIndex {
     }
   }
 
-  /** Vide entièrement l'index (ex. changement de dossier de travail : les chemins
-   *  étaient relatifs à l'ancienne racine, ils n'ont plus de sens). */
+  /** Fully clears the index (e.g. working folder change: the paths
+   *  were relative to the old root, they no longer make sense). */
   async clear(): Promise<void> {
     this.entries = {};
     await this.persist();

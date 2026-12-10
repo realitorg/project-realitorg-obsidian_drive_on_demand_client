@@ -1,5 +1,5 @@
-/** Hash déterministe léger (djb2 XOR) + longueur — suffisant pour détecter
- *  un changement de contenu, pas cryptographique. */
+/** Lightweight deterministic hash (djb2 XOR) + length — enough to detect
+ *  a content change, not cryptographic. */
 export function hashContent(s: string): string {
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = ((h << 5) + h) ^ s.charCodeAt(i);

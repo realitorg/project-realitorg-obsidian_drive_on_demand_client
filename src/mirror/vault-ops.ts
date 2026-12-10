@@ -1,34 +1,34 @@
 import { Vault, TFile, TFolder, normalizePath, type TAbstractFile } from 'obsidian';
 import { hasUnsafeSegment, type VaultOps } from './tree-mirror';
 
-/** Vrai si un segment du chemin commence par '.' SANS être une traversée de
- *  répertoire ('.', '..' — voir hasUnsafeSegment, toujours rejetée en amont).
- *  L'API haut-niveau d'Obsidian (getAbstractFileByPath, create, modify, createFolder)
- *  n'indexe JAMAIS ces chemins dotés — seul le bas-niveau vault.adapter les voit. Pour
- *  ces chemins on passe donc systématiquement par l'adapter, sinon toute création lève
- *  « File already exists » (le create réussit sur disque mais reste invisible à l'API,
- *  qui retente un create au write suivant). */
+/** True if a path segment starts with '.' WITHOUT being a directory
+ *  traversal ('.', '..' — see hasUnsafeSegment, always rejected upstream).
+ *  Obsidian's high-level API (getAbstractFileByPath, create, modify, createFolder)
+ *  NEVER indexes these dotted paths — only the low-level vault.adapter sees them. For
+ *  these paths we therefore always go through the adapter, otherwise every creation throws
+ *  "File already exists" (the create succeeds on disk but stays invisible to the API,
+ *  which retries a create on the next write). */
 export function isDotPath(path: string): boolean {
   return normalizePath(path)
     .split('/')
     .some((seg) => seg.startsWith('.') && seg !== '.' && seg !== '..');
 }
 
-/** Rejette tout chemin contenant un segment de traversée. isIgnored() (tree-mirror.ts)
- *  filtre déjà ces chemins en amont de chaque appelant — ce garde est un second rempart
- *  au niveau de la couche qui touche réellement le disque (fail loud, jamais silencieux). */
+/** Rejects any path containing a traversal segment. isIgnored() (tree-mirror.ts)
+ *  already filters these paths upstream of each caller — this guard is a second barrier
+ *  at the layer that actually touches the disk (fail loud, never silent). */
 function assertSafePath(p: string): void {
-  if (hasUnsafeSegment(p)) throw new Error(`Chemin non sûr refusé (traversée de répertoire) : ${p}`);
+  if (hasUnsafeSegment(p)) throw new Error(`Unsafe path rejected (directory traversal): ${p}`);
 }
 
 export class ObsidianVaultOps implements VaultOps {
-  /** `trashFile` : `FileManager#trashFile`, qui suit la préférence de suppression de
-   *  l'utilisateur (corbeille système, `.trash` du vault ou suppression définitive). */
+  /** `trashFile`: `FileManager#trashFile`, which follows the user's deletion preference
+   *  (system trash, vault `.trash` or permanent deletion). */
   constructor(
     private vault: Vault,
     private trashFile: (file: TAbstractFile) => Promise<void>,
     private markCreated?: (path: string) => void,
-    /** Appelé avant chaque suppression faite par le plugin : elle ne doit pas partir vers Drive. */
+    /** Called before every deletion made by the plugin: it must not be pushed to Drive. */
     private markRemoved?: (path: string) => void,
   ) {}
 
@@ -54,8 +54,8 @@ export class ObsidianVaultOps implements VaultOps {
     try {
       await this.vault.createFolder(p);
     } catch (e) {
-      // Course : un autre appel a créé le dossier entre notre vérification et la création.
-      // Idempotent pour nous — seulement une vraie erreur si le dossier n'existe toujours pas.
+      // Race: another call created the folder between our check and the creation.
+      // Idempotent for us — only a real error if the folder still does not exist.
       if (this.vault.getAbstractFileByPath(p) === null) throw e;
     }
   }
@@ -66,7 +66,7 @@ export class ObsidianVaultOps implements VaultOps {
     if (isDotPath(p)) {
       if (!(await this.vault.adapter.exists(p))) {
         this.markCreated?.(p);
-        await this.vault.adapter.write(p, ''); // create-or-noop, ne tronque pas un existant
+        await this.vault.adapter.write(p, ''); // create-or-noop, does not truncate an existing file
       }
       return;
     }
@@ -81,7 +81,7 @@ export class ObsidianVaultOps implements VaultOps {
     assertSafePath(p);
     if (isDotPath(p)) {
       this.markCreated?.(p);
-      await this.vault.adapter.write(p, data); // create-or-overwrite, ne lève jamais
+      await this.vault.adapter.write(p, data); // create-or-overwrite, never throws
       return;
     }
     const f = this.vault.getAbstractFileByPath(p);
@@ -113,7 +113,7 @@ export class ObsidianVaultOps implements VaultOps {
     assertSafePath(p);
     if (isDotPath(p)) return this.vault.adapter.read(p);
     const f = this.vault.getAbstractFileByPath(p);
-    if (!(f instanceof TFile)) throw new Error(`Fichier introuvable: ${path}`);
+    if (!(f instanceof TFile)) throw new Error(`File not found: ${path}`);
     return this.vault.read(f);
   }
 
@@ -122,7 +122,7 @@ export class ObsidianVaultOps implements VaultOps {
     assertSafePath(p);
     if (isDotPath(p)) return this.vault.adapter.readBinary(p);
     const f = this.vault.getAbstractFileByPath(p);
-    if (!(f instanceof TFile)) throw new Error(`Fichier introuvable: ${path}`);
+    if (!(f instanceof TFile)) throw new Error(`File not found: ${path}`);
     return this.vault.readBinary(f);
   }
 
@@ -138,8 +138,8 @@ export class ObsidianVaultOps implements VaultOps {
     if (f) await this.trashFile(f);
   }
 
-  /** Comme `remove`, mais toujours vers le `.trash` du vault, quelle que soit la préférence
-   *  de suppression : une suppression venue de Drive reste récupérable en local. */
+  /** Like `remove`, but always to the vault's `.trash`, whatever the deletion preference:
+   *  a deletion coming from Drive remains recoverable locally. */
   async trashToVault(path: string): Promise<void> {
     const p = normalizePath(path);
     assertSafePath(p);
@@ -153,16 +153,16 @@ export class ObsidianVaultOps implements VaultOps {
     assertSafePath(op);
     assertSafePath(np);
     const f = this.vault.getAbstractFileByPath(op);
-    if (!f) return; // rien à renommer localement
-    // crée les dossiers parents de destination si besoin (déplacement vers un nouveau dossier)
+    if (!f) return; // nothing to rename locally
+    // creates the destination parent folders if needed (move to a new folder)
     const parent = np.split('/').slice(0, -1).join('/');
     if (parent) await this.createFolder(parent);
     await this.vault.rename(f, np);
   }
 
   isEmptyFolder(path: string): boolean {
-    // Dossiers dotés (rares hors .obsidian, déjà exclu) : non gérés par l'API Vault ;
-    // au pire un dossier doté vide n'est pas élagué (fuite bénigne, jamais un crash).
+    // Dotted folders (rare outside .obsidian, already excluded): not handled by the Vault API;
+    // at worst an empty dotted folder is not pruned (benign leak, never a crash).
     const f = this.vault.getAbstractFileByPath(normalizePath(path));
     return f instanceof TFolder && f.children.length === 0;
   }
@@ -173,9 +173,9 @@ export class ObsidianVaultOps implements VaultOps {
     return folder.children.map((c) => ({ name: c.name, isFolder: c instanceof TFolder }));
   }
 
-  /** Comme listChildren, mais fonctionne AUSSI dans les dossiers en point (`.obsidian`).
-   *  L'API Vault d'Obsidian n'indexe pas les chemins commençant par un point : seul
-   *  `vault.adapter` les voit — et il est asynchrone, d'où cette méthode séparée. */
+  /** Like listChildren, but ALSO works in dot folders (`.obsidian`).
+   *  Obsidian's Vault API does not index paths starting with a dot: only
+   *  `vault.adapter` sees them — and it is asynchronous, hence this separate method. */
   async listDir(path: string): Promise<{ name: string; isFolder: boolean }[]> {
     if (!isDotPath(path)) return this.listChildren(path);
     const base = (full: string) => full.split('/').pop() as string;
@@ -186,7 +186,7 @@ export class ObsidianVaultOps implements VaultOps {
         ...files.map((f) => ({ name: base(f), isFolder: false })),
       ];
     } catch {
-      return []; // dossier absent
+      return []; // folder missing
     }
   }
 }

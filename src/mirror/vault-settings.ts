@@ -5,12 +5,12 @@ import type { CancelToken } from '../util/cancel-token';
 
 const DRIVE_FOLDER_MIME = 'application/vnd.google-apps.folder';
 
-/** Liste des modules complémentaires ACTIVÉS. L'écraser tel quel désactive tout plugin
- *  absent de la version distante — y compris ceux dont dépend la récupération. */
+/** List of ENABLED community plugins. Overwriting it as is disables any plugin
+ *  missing from the remote version — including those the recovery depends on. */
 const enabledPluginsFile = () => `${getConfigDir()}/community-plugins.json`;
 
-/** Jamais désactivés par un tirage : sans eux, l'utilisateur ne peut plus ni re-tirer
- *  ses réglages (nous) ni mettre à jour le plugin (BRAT) — impasse sans issue. */
+/** Never disabled by a pull: without them, the user can neither pull again
+ *  their settings (us) nor update the plugin (BRAT) — a dead end. */
 const NEVER_DISABLE = ['drive-on-demand', 'google-drive-fod', 'obsidian42-brat'];
 
 export interface VsVault {
@@ -21,7 +21,7 @@ export interface VsVault {
   createFolder(path: string): Promise<void>;
 }
 
-/** Progression d'un transfert : `done` sur `total` fichiers. */
+/** Progress of a transfer: `done` out of `total` files. */
 export type VsProgress = (done: number, total: number) => void;
 
 export interface VsDrive {
@@ -32,23 +32,23 @@ export interface VsDrive {
   readText(fileId: string): Promise<string>;
 }
 
-/** Transfert PONCTUEL du dossier `.obsidian` (réglages du vault), dans un sens ou l'autre.
+/** ONE-OFF transfer of the `.obsidian` folder (vault settings), in either direction.
  *
- *  Volontairement séparé de la synchronisation continue :
- *   - Obsidian ne lit sa configuration qu'au DÉMARRAGE ; une sync continue n'apporterait
- *     donc rien de plus qu'un transfert explicite, tout en risquant des boucles et une
- *     bagarre avec Obsidian qui réécrit sa config en quittant.
- *   - contrairement à `createUnder` (qui saute un fichier déjà présent sur Drive) et à
- *     `applyFolderSync` (qui ne touche jamais un fichier local existant), on ÉCRASE ici :
- *     c'est le but d'un « téléverser » / « tirer » explicite.
+ *  Deliberately separate from continuous sync:
+ *   - Obsidian only reads its configuration at STARTUP; a continuous sync would thus bring
+ *     nothing more than an explicit transfer, while risking loops and a
+ *     fight with Obsidian, which rewrites its config on quit.
+ *   - unlike `createUnder` (which skips a file already on Drive) and `applyFolderSync`
+ *     (which never touches an existing local file), here we OVERWRITE:
+ *     that is the point of an explicit "upload" / "pull".
  *
- *  Les exclusions (`.obsidian/plugins/drive-on-demand`, `workspace*.json`, traversées)
- *  sont celles de `isIgnored`, activées le temps de l'opération seulement. */
+ *  The exclusions (`.obsidian/plugins/drive-on-demand`, `workspace*.json`, traversals)
+ *  are those of `isIgnored`, enabled only for the duration of the operation. */
 export class VaultSettingsSync {
   constructor(private vault: VsVault, private drive: VsDrive) {}
 
-  /** Active les exclusions `.obsidian` le temps de `fn`, puis restaure l'état précédent
-   *  (le drapeau est global : ne pas le laisser allumé après l'opération). */
+  /** Enables the `.obsidian` exclusions for the duration of `fn`, then restores the previous state
+   *  (the flag is global: do not leave it on after the operation). */
   private async withSettingsIncluded<T>(fn: () => Promise<T>): Promise<T> {
     setSyncVaultSettings(true);
     try {
@@ -70,9 +70,9 @@ export class VaultSettingsSync {
     return (await this.drive.createDriveFolder(parentId, name)).id;
   }
 
-  /** Local → Drive. Crée ce qui manque, MET À JOUR ce qui existe.
-   *  Deux phases : on énumère d'abord pour connaître le total, afin de pouvoir
-   *  rapporter une progression réelle (le transfert peut être long). */
+  /** Local → Drive. Creates what is missing, UPDATES what exists.
+   *  Two phases: we enumerate first to know the total, so as to be able to
+   *  report real progress (the transfer may be long). */
   async push(rootDriveId: string, onProgress?: VsProgress, token?: CancelToken): Promise<{ created: number; updated: number }> {
     return this.withSettingsIncluded(async () => {
       const files: string[] = [];
@@ -104,7 +104,7 @@ export class VaultSettingsSync {
     });
   }
 
-  /** Chemins des fichiers à téléverser (exclusions appliquées), dossiers exclus. */
+  /** Paths of the files to upload (exclusions applied), excluded folders. */
   private async enumerateLocal(dir: string, acc: string[]): Promise<void> {
     for (const child of await this.vault.listDir(dir)) {
       const childPath = `${dir}/${child.name}`;
@@ -114,7 +114,7 @@ export class VaultSettingsSync {
     }
   }
 
-  /** Id Drive du dossier `dir`, en créant/réutilisant toute la chaîne manquante. */
+  /** Drive id of folder `dir`, creating/reusing the whole missing chain. */
   private async ensureDirChain(dir: string, cache: Map<string, string>): Promise<string> {
     const known = cache.get(dir);
     if (known) return known;
@@ -126,9 +126,9 @@ export class VaultSettingsSync {
     return id;
   }
 
-  /** Drive → local. ÉCRASE les fichiers locaux. `'absent'` si aucun `.obsidian` sur Drive.
-   *  Énumère d'abord (mêmes appels que le parcours, juste faits en amont) pour connaître
-   *  le total et rapporter une progression. */
+  /** Drive → local. OVERWRITES local files. `'absent'` if there is no `.obsidian` on Drive.
+   *  Enumerates first (same calls as the walk, just made upfront) to know
+   *  the total and report progress. */
   async pull(rootDriveId: string, onProgress?: VsProgress, token?: CancelToken): Promise<{ pulled: number } | 'absent'> {
     return this.withSettingsIncluded(async () => {
       const dir = await this.childByName(rootDriveId, getConfigDir());
@@ -155,11 +155,11 @@ export class VaultSettingsSync {
     });
   }
 
-  /** Fichiers distants à tirer (exclusions appliquées) ; crée les dossiers locaux au passage. */
+  /** Remote files to pull (exclusions applied); creates local folders along the way. */
   private async enumerateRemote(driveId: string, localPath: string, acc: { id: string; path: string }[]): Promise<void> {
     for (const child of await this.drive.children(driveId)) {
       const childPath = `${localPath}/${toNfc(child.name)}`;
-      if (isIgnored(childPath)) continue; // ne jamais écraser NOS réglages locaux
+      if (isIgnored(childPath)) continue; // never overwrite OUR local settings
       if (child.mimeType === DRIVE_FOLDER_MIME) {
         await this.vault.createFolder(childPath);
         await this.enumerateRemote(child.id, childPath, acc);
@@ -169,10 +169,10 @@ export class VaultSettingsSync {
     }
   }
 
-  /** Fusionne la liste distante des plugins activés avec les indispensables locaux.
-   *  La version distante fait foi (ajouts/retraits), SAUF pour NEVER_DISABLE : les
-   *  désactiver couperait la branche sur laquelle l'utilisateur est assis.
-   *  JSON distant illisible → on garde le local tel quel (jamais de casse). */
+  /** Merges the remote list of enabled plugins with the local essentials.
+   *  The remote version is authoritative (additions/removals), EXCEPT for NEVER_DISABLE:
+   *  disabling them would saw off the branch the user is sitting on.
+   *  Unreadable remote JSON → keep the local one as is (never break anything). */
   private async mergeEnabledPlugins(remote: string, localPath: string): Promise<string> {
     const local = (await this.vault.exists(localPath)) ? await this.vault.readText(localPath) : '[]';
     const parse = (raw: string): string[] | null => {
@@ -184,7 +184,7 @@ export class VaultSettingsSync {
       }
     };
     const remoteIds = parse(remote);
-    if (!remoteIds) return local; // distant corrompu → ne touche à rien
+    if (!remoteIds) return local; // remote corrupted → touch nothing
     const localIds = parse(local) ?? [];
     const rescued = localIds.filter((id) => NEVER_DISABLE.includes(id) && !remoteIds.includes(id));
     return JSON.stringify([...remoteIds, ...rescued], null, 2);

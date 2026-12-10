@@ -12,7 +12,7 @@ function ad() {
 }
 
 describe('WorkingRootStore', () => {
-  it('par défaut : racine du Drive (id "root", pas de dossier de travail)', async () => {
+  it('by default: Drive root (id "root", no working folder)', async () => {
     const { a } = ad();
     const s = new WorkingRootStore(a);
     await s.load();
@@ -21,7 +21,7 @@ describe('WorkingRootStore', () => {
     expect(s.isCustom()).toBe(false);
   });
 
-  it('set persiste le dossier de travail (id + nom) et le rend actif', async () => {
+  it('set persists the working folder (id + name) and makes it active', async () => {
     const { a, raw } = ad();
     const s = new WorkingRootStore(a);
     await s.load();
@@ -29,11 +29,11 @@ describe('WorkingRootStore', () => {
     expect(s.get()).toEqual({ id: 'FOLDER_ID', name: 'Projets' });
     expect(s.rootId()).toBe('FOLDER_ID');
     expect(s.isCustom()).toBe(true);
-    // persisté sous la clé workingRoot
+    // persisted under the workingRoot key
     expect(raw.workingRoot).toEqual({ id: 'FOLDER_ID', name: 'Projets' });
   });
 
-  it('reload relit le dossier de travail persisté', async () => {
+  it('reload reloads the persisted working folder', async () => {
     const { a } = ad();
     const s1 = new WorkingRootStore(a);
     await s1.load();
@@ -44,7 +44,7 @@ describe('WorkingRootStore', () => {
     expect(s2.rootId()).toBe('F2');
   });
 
-  it('reset revient à la racine du Drive', async () => {
+  it('reset goes back to the Drive root', async () => {
     const { a, raw } = ad();
     const s = new WorkingRootStore(a);
     await s.load();
@@ -55,9 +55,9 @@ describe('WorkingRootStore', () => {
     expect(raw.workingRoot ?? null).toBeNull();
   });
 
-  it('ignore une valeur persistée malformée (repli racine)', async () => {
+  it('ignores a malformed persisted value (falls back to root)', async () => {
     const { a, raw } = ad();
-    raw.workingRoot = { id: 42 }; // malformé (id non-string, pas de name)
+    raw.workingRoot = { id: 42 }; // malformed (non-string id, no name)
     const s = new WorkingRootStore(a);
     await s.load();
     expect(s.get()).toBeNull();

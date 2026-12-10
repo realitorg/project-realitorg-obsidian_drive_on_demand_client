@@ -9,7 +9,7 @@ function mem() {
 }
 
 describe('SelectiveSyncState', () => {
-  it('pruneMissingChildren : oublie ce qui n existe plus, garde le reste, dossier plus « partiel »', async () => {
+  it('pruneMissingChildren : forgets what no longer exists, keeps the rest, folder no longer "partial"', async () => {
     const { adapter } = mem();
     const s = new SelectiveSyncState(adapter); await s.load();
     await s.setFileSynced('dir/gone.md', true);
@@ -26,7 +26,7 @@ describe('SelectiveSyncState', () => {
     expect(s.folderState('dir')).toBe('unchecked');
   });
 
-  it('fichier : checked si synchronisé, sinon unchecked', async () => {
+  it('file: checked if synced, otherwise unchecked', async () => {
     const { adapter } = mem();
     const s = new SelectiveSyncState(adapter); await s.load();
     expect(s.fileState('a.md')).toBe('unchecked');
@@ -37,29 +37,29 @@ describe('SelectiveSyncState', () => {
     expect(s.fileState('a.md')).toBe('unchecked');
   });
 
-  it('dossier : unchecked / partial / checked', async () => {
+  it('folder: unchecked / partial / checked', async () => {
     const { adapter } = mem();
     const s = new SelectiveSyncState(adapter); await s.load();
     expect(s.folderState('dir')).toBe('unchecked');
-    await s.setFileSynced('dir/x.md', true);            // un descendant coché
+    await s.setFileSynced('dir/x.md', true);            // a checked descendant
     expect(s.folderState('dir')).toBe('partial');
     await s.setFolderFull('dir', ['dir/x.md', 'dir/y.md'], [], true);
     expect(s.folderState('dir')).toBe('checked');
     expect(s.fileState('dir/y.md')).toBe('checked');
   });
 
-  it('décocher un fichier sous un dossier plein → dossier repasse partiel', async () => {
+  it('unchecking a file under a full folder → folder goes back to partial', async () => {
     const { adapter } = mem();
     const s = new SelectiveSyncState(adapter); await s.load();
     await s.setFolderFull('dir', ['dir/x.md', 'dir/y.md'], [], true);
     expect(s.folderState('dir')).toBe('checked');
     await s.setFileSynced('dir/x.md', false);
-    expect(s.folderState('dir')).toBe('partial');       // y.md encore synchronisé
+    expect(s.folderState('dir')).toBe('partial');       // y.md still synced
     expect(s.fileState('dir/x.md')).toBe('unchecked');
     expect(s.fileState('dir/y.md')).toBe('checked');
   });
 
-  it('décocher un dossier plein retire tout son sous-arbre', async () => {
+  it('unchecking a full folder removes its whole subtree', async () => {
     const { adapter } = mem();
     const s = new SelectiveSyncState(adapter); await s.load();
     await s.setFolderFull('dir', ['dir/x.md', 'dir/sub/z.md'], ['dir/sub'], true);
@@ -71,7 +71,7 @@ describe('SelectiveSyncState', () => {
     expect(s.syncedUnder('dir')).toEqual([]);
   });
 
-  it('persiste et relit', async () => {
+  it('persists and reloads', async () => {
     const { adapter } = mem();
     const a = new SelectiveSyncState(adapter); await a.load();
     await a.setFileSynced('n.md', true);
@@ -79,29 +79,29 @@ describe('SelectiveSyncState', () => {
     expect(b.fileState('n.md')).toBe('checked');
   });
 
-  it('un préfixe frère ne rend pas un dossier partiel', async () => {
+  it('a sibling prefix does not make a folder partial', async () => {
     const { adapter } = mem();
     const s = new SelectiveSyncState(adapter); await s.load();
     await s.setFileSynced('ab/x.md', true);
-    // 'a' ne doit PAS être partiel à cause de 'ab/...'
+    // 'a' must NOT be partial because of 'ab/...'
     expect(s.folderState('a')).toBe('unchecked');
     expect(s.folderState('ab')).toBe('partial');
   });
 
-  it('décocher un fichier 3 niveaux démote TOUS les dossiers pleins intermédiaires', async () => {
+  it('unchecking a file 3 levels deep demotes ALL intermediate full folders', async () => {
     const { adapter } = mem();
     const s = new SelectiveSyncState(adapter); await s.load();
     await s.setFolderFull('a', ['a/b/c.md', 'a/b/d.md'], ['a/b'], true);
     expect(s.folderState('a')).toBe('checked');
     expect(s.folderState('a/b')).toBe('checked');
     await s.setFileSynced('a/b/c.md', false);
-    // a et a/b repassent partiels (d.md encore synchronisé)
+    // a and a/b go back to partial (d.md still synced)
     expect(s.folderState('a')).toBe('partial');
     expect(s.folderState('a/b')).toBe('partial');
     expect(s.fileState('a/b/d.md')).toBe('checked');
   });
 
-  it('allSynced liste tous les fichiers synchronisés', async () => {
+  it('allSynced lists all synced files', async () => {
     const { adapter } = mem();
     const s = new SelectiveSyncState(adapter); await s.load();
     await s.setFileSynced('a.md', true);
@@ -109,7 +109,7 @@ describe('SelectiveSyncState', () => {
     expect(s.allSynced().sort()).toEqual(['a.md', 'b/c.md']);
   });
 
-  it('allFullFolders liste tous les dossiers marqués complets', async () => {
+  it('allFullFolders lists all folders marked full', async () => {
     const { adapter } = mem();
     const s = new SelectiveSyncState(adapter); await s.load();
     await s.setFolderFull('a', [], [], true);
@@ -117,19 +117,19 @@ describe('SelectiveSyncState', () => {
     expect(s.allFullFolders().sort()).toEqual(['a', 'b/c']);
   });
 
-  it('NFC : un fichier synchronisé en NFD (Drive/macOS) est reconnu quand Obsidian interroge en NFC', async () => {
+  it('NFC : a file synced in NFD (Drive/macOS) is recognized when Obsidian queries in NFC', async () => {
     const { adapter } = mem();
     const base = 'notes datées/x.md';
     const s = new SelectiveSyncState(adapter); await s.load();
-    await s.setFileSynced(base.normalize('NFD'), true); // stocké depuis Drive (NFD)
-    expect(s.isSynced(base.normalize('NFC'))).toBe(true); // interrogé par Obsidian (NFC)
+    await s.setFileSynced(base.normalize('NFD'), true); // stored from Drive (NFD)
+    expect(s.isSynced(base.normalize('NFC'))).toBe(true); // queried by Obsidian (NFC)
     expect(s.fileState(base.normalize('NFC'))).toBe('checked');
   });
 
-  it('NFC : migration au chargement — des clés NFD persistées matchent une requête NFC', async () => {
+  it('NFC : migration on load — persisted NFD keys match an NFC query', async () => {
     const { adapter, raw } = mem();
     const base = 'dossier é/fichier.md';
-    raw.syncedFiles = [base.normalize('NFD')]; // état hérité en NFD
+    raw.syncedFiles = [base.normalize('NFD')]; // legacy state in NFD
     const s = new SelectiveSyncState(adapter); await s.load();
     expect(s.isSynced(base.normalize('NFC'))).toBe(true);
   });

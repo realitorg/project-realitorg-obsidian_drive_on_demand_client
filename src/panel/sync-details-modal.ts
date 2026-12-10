@@ -7,25 +7,25 @@ export type SyncStatusKind = 'offline' | 'partial' | 'online' | 'local' | 'synci
 
 export interface SyncStatus {
   kind: SyncStatusKind;
-  /** Sync de dossier en cours : fichiers traités / total. */
+  /** Folder sync in progress: files processed / total. */
   progress?: { done: number; total: number };
-  /** Fichiers en échec lors de la dernière sync de ce nœud. */
+  /** Files that failed during the last sync of this node. */
   failed: string[];
 }
 
-/** Ce que la modale lit et déclenche ; implémenté par le panneau Drive. */
+/** What the modal reads and triggers; implemented by the Drive panel. */
 export interface SyncDetailsController {
   status(node: TreeNode): SyncStatus;
   makeOffline(node: TreeNode): void;
-  /** Élément présent seulement sur cet appareil : peut-il être envoyé (parent sur le drive) ? */
+  /** Item present only on this device: can it be uploaded (parent on the drive)? */
   canUpload(node: TreeNode): boolean;
   upload(node: TreeNode): void;
   freeUp(node: TreeNode): void;
   cancel(node: TreeNode): void;
 }
 
-/** Détails et actions de synchronisation d'un fichier ou dossier (appui long, clic droit,
- *  ou toucher de l'icône d'état). Se met à jour tant qu'elle est ouverte (`refresh`). */
+/** Details and sync actions of a file or folder (long press, right click,
+ *  or tap on the status icon). Updates itself while open (`refresh`). */
 export class SyncDetailsModal extends Modal {
   private statusEl?: HTMLElement;
 
@@ -53,7 +53,7 @@ export class SyncDetailsModal extends Modal {
     el.addClass('gdrive-fod-details');
     const st = this.ctl.status(this.node);
 
-    // Témoin d'état du panneau, à droite du titre ; libellé au survol.
+    // Panel status indicator, right of the title; label on hover.
     if (this.statusEl) {
       this.statusEl.empty();
       if (st.kind === 'syncing') this.statusEl.createSpan({ cls: 'gdrive-fod-spinner' });
@@ -98,7 +98,7 @@ export class SyncDetailsModal extends Modal {
         text: this.ctl.canUpload(this.node) ? t('details.localHint') : t('details.localParentHint'),
       });
     } else if (st.kind === 'offline' && st.failed.length === 0) {
-      // Une seule action : synchronisé → libérer, sinon → synchroniser.
+      // A single action: synced → free up, otherwise → sync.
       button(t('details.freeUp'), '', () => this.ctl.freeUp(this.node));
       el.createDiv({ cls: 'gdrive-fod-details-hint', text: t('details.freeUpHint') });
     } else {
@@ -109,7 +109,7 @@ export class SyncDetailsModal extends Modal {
       });
     }
 
-    // Pied : ouvrir dans le drive, bouton discret centré, séparé des actions.
+    // Footer: open in the drive, discreet centered button, separated from the actions.
     if (this.node.localOnly) return;
     const footer = el.createDiv({ cls: 'gdrive-fod-details-footer' });
     const open = footer.createEl('button', { cls: 'gdrive-fod-details-drive', text: t('details.openInDrive') });

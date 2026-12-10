@@ -20,7 +20,7 @@ const MIME_BY_EXT: Record<string, string> = {
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 };
 
-/** Devine un mimeType à partir de l'extension d'un nom de fichier — repli générique si inconnue. */
+/** Guesses a mimeType from a file name's extension — generic fallback if unknown. */
 export function guessMimeType(name: string): string {
   const dot = name.lastIndexOf('.');
   const ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : '';

@@ -23,7 +23,7 @@ interface RemotePull {
 }
 interface RemoteVault {
   rename(oldPath: string, newPath: string): Promise<void>;
-  /** Vers le `.trash` du vault, jamais une suppression définitive. */
+  /** To the vault's `.trash`, never a permanent deletion. */
   trashToVault(path: string): Promise<void>;
 }
 
@@ -40,31 +40,31 @@ export interface RemoteChangeSyncOptions {
   state: SelectiveSyncState;
   vault: RemoteVault;
   pull: RemotePull;
-  /** Id Drive de la racine de travail (« root » ou id d'un dossier de travail). */
+  /** Drive id of the working root ("root" or the id of a working folder). */
   rootId: () => string;
-  adapter: PersistAdapter; // persiste le jeton de page des changements
+  adapter: PersistAdapter; // persists the changes page token
   onRename?: (oldPath: string, newPath: string) => void;
-  /** Un NOUVEAU fichier est apparu sur Drive dans un dossier synchronisé en entier :
-   *  re-synchronise ce dossier (matérialise les nouveautés, idempotent). */
+  /** A NEW file appeared on Drive in a fully synced folder: re-syncs that folder
+   *  (materializes the new items, idempotent). */
   resyncFullFolder?: (folderPath: string) => Promise<void>;
-  /** Drive a signalé des changements (suivis ou non) : le panneau doit relire l'arbre,
-   *  son cache persistant n'expire jamais de lui-même. */
+  /** Drive reported changes (tracked or not): the panel must re-read the tree,
+   *  its persistent cache never expires on its own. */
   onRemoteChanges?: () => void;
-  /** Vrai si `path` (ou son contenu) a des modifications locales pas encore envoyées. */
+  /** True if `path` (or its content) has local changes not yet pushed. */
   hasPendingPush?: (path: string) => boolean;
-  /** Plus de MASS_DELETE_THRESHOLD éléments supprimés sur Drive : vrai si l'utilisateur
-   *  confirme. Absent : rien n'est supprimé en local. */
+  /** More than MASS_DELETE_THRESHOLD items deleted on Drive: true if the user
+   *  confirms. Absent: nothing is deleted locally. */
   confirmMassDelete?: (count: number) => Promise<boolean>;
 }
 
-/** Balayage complet périodique : demande à Drive « qu'est-ce qui a changé ? » (API Changes)
- *  et répercute en LOCAL, pour les fichiers/dossiers déjà synchronisés :
- *   - renommé / déplacé sur Drive → renommé / déplacé en local (+ réindexation) ;
- *   - contenu modifié → tiré ;
- *   - supprimé, mis à la corbeille ou devenu inaccessible → `.trash` du vault, sauf
- *     modifications locales pas encore envoyées (le fichier est alors seulement oublié).
- *  Ne télécharge les nouveaux fichiers Drive que sous un dossier synchronisé en entier.
- *  Complète le rafraîchissement 5 s des notes ouvertes. */
+/** Periodic full sweep: asks Drive "what changed?" (Changes API)
+ *  and applies it LOCALLY, for files/folders already synced:
+ *   - renamed / moved on Drive → renamed / moved locally (+ reindexing);
+ *   - content modified → pulled;
+ *   - deleted, trashed or no longer accessible → vault `.trash`, unless
+ *     local changes were not pushed yet (the file is then only forgotten).
+ *  Only downloads new Drive files under a fully synced folder.
+ *  Complements the 5 s refresh of open notes. */
 export class RemoteChangeSync {
   private token: string | null = null;
   private rootMappingId?: string;
@@ -83,7 +83,7 @@ export class RemoteChangeSync {
     await this.opts.adapter.save({ ...d });
   }
 
-  /** L'alias « root » ne correspond pas aux `parents` de l'API : on résout l'id réel une fois. */
+  /** The "root" alias does not match the API's `parents`: the real id is resolved once. */
   private async rootMapping(): Promise<string> {
     if (this.rootMappingId === undefined) {
       const rid = this.opts.rootId();
@@ -94,14 +94,14 @@ export class RemoteChangeSync {
 
   async scan(): Promise<void> {
     if (!this.token) {
-      // premier passage : point de référence « maintenant » (pas d'historique à rejouer)
+      // first pass: reference point "now" (no history to replay)
       await this.saveToken(await this.opts.drive.getStartPageToken());
       return;
     }
     const rootMappingId = await this.rootMapping();
 
-    // Page par page, jeton enregistré après chaque page : un changement qui échoue est
-    // journalisé et sauté, il ne bloque plus tous les balayages suivants.
+    // Page by page, token saved after each page: a change that fails is
+    // logged and skipped, it no longer blocks all following sweeps.
     let pageToken: string | undefined = this.token;
     let any = false;
     while (pageToken) {
@@ -119,31 +119,31 @@ export class RemoteChangeSync {
     changes: { fileId: string; removed: boolean; name?: string; parents?: string[] }[],
     rootMappingId: string,
   ): Promise<void> {
-    const byId = new Map<string, string>(); // driveId → chemin local (fichiers ET dossiers)
+    const byId = new Map<string, string>(); // driveId → local path (files AND folders)
     for (const p of this.opts.index.paths()) {
       const e = this.opts.index.get(p);
       if (e) byId.set(e.driveId, p);
     }
 
-    const resyncFolders = new Set<string>(); // dossiers full-sync ayant reçu un nouveau fichier
+    const resyncFolders = new Set<string>(); // full-sync folders that received a new file
     const removed: string[] = [];
     for (const c of changes) {
       try {
         await this.applyChange(c, rootMappingId, byId, resyncFolders, removed);
       } catch (e) {
-        // connexion perdue : page refaite au prochain balayage (jeton non avancé)
-        if (isNetworkError(e) && !String(e).includes('délai dépassé')) throw e;
-        console.error('[gdrive-fod] changement distant ignoré', c.fileId, e);
+        // connection lost: page redone on the next sweep (token not advanced)
+        if (isNetworkError(e) && !String(e).includes('timed out')) throw e;
+        console.error('[gdrive-fod] remote change ignored', c.fileId, e);
       }
     }
 
     try {
       await this.applyRemovals(topLevel(removed));
     } catch (e) {
-      console.error('[gdrive-fod] suppressions distantes', e);
+      console.error('[gdrive-fod] remote deletions', e);
     }
 
-    // Matérialise les nouveaux fichiers des dossiers full-sync touchés (idempotent).
+    // Materializes the new files of the touched full-sync folders (idempotent).
     for (const folderPath of resyncFolders) await this.opts.resyncFullFolder?.(folderPath);
   }
 
@@ -156,8 +156,8 @@ export class RemoteChangeSync {
   ): Promise<void> {
     const curPath = byId.get(c.fileId);
     if (!curPath) {
-      // Nouveau fichier / non suivi. On ne le matérialise QUE si son dossier parent est
-      // synchronisé en entier (full) — sinon la sync reste sélective (ignoré, comme avant).
+      // New / untracked file. It is materialized ONLY if its parent folder is
+      // fully synced (full) — otherwise sync stays selective (ignored, as before).
       if (!c.removed) {
         const parentPath = this.resolveParentPath(c, rootMappingId, byId);
         if (parentPath !== undefined && this.opts.state.isUnderFullFolder(parentPath)) {
@@ -175,19 +175,19 @@ export class RemoteChangeSync {
 
     const newPath = this.computeNewPath(curPath, c, entry.mimeType, rootMappingId, byId);
     if (newPath !== curPath && !isIgnored(newPath)) {
-      await this.opts.vault.rename(curPath, newPath); // renommé/déplacé sur Drive → en local
+      await this.opts.vault.rename(curPath, newPath); // renamed/moved on Drive → locally
       await reindexPaths(this.opts.index, this.opts.state, curPath, newPath);
       this.opts.onRename?.(curPath, newPath);
       if (!entry.isFolder) await this.opts.pull.refreshFile(newPath);
     } else if (!entry.isFolder) {
-      await this.opts.pull.refreshFile(curPath); // contenu éventuellement modifié
+      await this.opts.pull.refreshFile(curPath); // content possibly modified
     }
   }
 
-  /** Éléments encore suivis mais absents de leur dossier sur le drive (supprimés quand le
-   *  plugin ne répercutait pas encore les suppressions, ou pendant qu'il était arrêté :
-   *  aucun changement ne les signalera plus). Vérifiés un par un : disparus → mêmes règles
-   *  qu'une suppression distante ; déplacés ailleurs → plus suivis, copie locale gardée. */
+  /** Items still tracked but absent from their folder on the drive (deleted when the
+   *  plugin did not yet propagate deletions, or while it was stopped:
+   *  no change will report them anymore). Checked one by one: gone → same rules
+   *  as a remote deletion; moved elsewhere → no longer tracked, local copy kept. */
   async reconcileOrphans(paths: string[]): Promise<void> {
     const rootMappingId = await this.rootMapping();
     const gone: string[] = [];
@@ -202,7 +202,7 @@ export class RemoteChangeSync {
       }
       const parentPath = p.split('/').slice(0, -1).join('/');
       const expected = parentPath ? this.opts.index.get(parentPath)?.driveId : rootMappingId;
-      if (expected && st.parents.includes(expected)) continue; // toujours là : liste pas encore à jour
+      if (expected && st.parents.includes(expected)) continue; // still there: list not up to date yet
       await untrackPaths(this.opts.index, this.opts.state, p);
       changed = true;
     }
@@ -210,15 +210,15 @@ export class RemoteChangeSync {
     if (changed || gone.length > 0) this.opts.onRemoteChanges?.();
   }
 
-  /** Réparation : confronte CHAQUE élément suivi au drive, en une passe, sans dépendre du
-   *  fil des changements. Supprimé sur le drive → `.trash` du coffre (mêmes règles qu'une
-   *  suppression distante) ; renommé ou déplacé → remis au bon chemin ; sorti de la zone
-   *  suivie → plus suivi, copie locale gardée. Un élément en échec est compté et sauté. */
+  /** Repair: checks EVERY tracked item against the drive, in one pass, without relying on the
+   *  changes feed. Deleted on the drive → vault `.trash` (same rules as a remote
+   *  deletion); renamed or moved → put back at the right path; moved out of the tracked
+   *  zone → no longer tracked, local copy kept. A failing item is counted and skipped. */
   async repair(onProgress?: (done: number, total: number) => void): Promise<RepairResult> {
     const rootMappingId = await this.rootMapping();
     const result: RepairResult = { renamed: 0, removed: 0, untracked: 0, failed: 0 };
     const depth = (p: string) => p.split('/').length;
-    // dossiers avant leur contenu : un dossier remis en place emmène ses enfants
+    // folders before their content: a folder put back in place takes its children along
     const ids = this.opts.index.paths().sort((a, b) => depth(a) - depth(b))
       .map((p) => this.opts.index.get(p)?.driveId)
       .filter((id): id is string => Boolean(id));
@@ -243,10 +243,10 @@ export class RemoteChangeSync {
         let newParent: string;
         if (parentId !== undefined) newParent = parentId === rootMappingId ? '' : (byId.get(parentId) as string);
         else if (localParentId && !st.parents.includes(localParentId)) {
-          await untrackPaths(this.opts.index, this.opts.state, path); // sorti de la zone suivie
+          await untrackPaths(this.opts.index, this.opts.state, path); // moved out of the tracked zone
           result.untracked++;
           continue;
-        } else newParent = localParent; // parent local non suivi : seul le nom compte
+        } else newParent = localParent; // untracked local parent: only the name matters
         const mimeType = this.opts.index.get(path)?.mimeType ?? '';
         const name = st.name ? localName(toNfc(st.name), mimeType) : path.slice(slash + 1);
         const newPath = newParent ? `${newParent}/${name}` : name;
@@ -257,8 +257,8 @@ export class RemoteChangeSync {
           result.renamed++;
         }
       } catch (e) {
-        if (isNetworkError(e) && !String(e).includes('délai dépassé')) throw e;
-        console.error('[gdrive-fod] réparation : élément sauté', path, e);
+        if (isNetworkError(e) && !String(e).includes('timed out')) throw e;
+        console.error('[gdrive-fod] repair: item skipped', path, e);
         result.failed++;
       }
     }
@@ -280,7 +280,7 @@ export class RemoteChangeSync {
     }
   }
 
-  /** Chemin local du dossier parent d'un fichier changé (racine → '', dossier suivi → son chemin). */
+  /** Local path of the parent folder of a changed file (root → '', tracked folder → its path). */
   private resolveParentPath(
     c: { parents?: string[] },
     rootMappingId: string,
@@ -292,7 +292,7 @@ export class RemoteChangeSync {
     return byId.get(parentId);
   }
 
-  /** Chemin local attendu d'après le nom + parent Drive actuels du fichier changé. */
+  /** Expected local path based on the current Drive name + parent of the changed file. */
   private computeNewPath(
     curPath: string,
     c: { name?: string; parents?: string[] },
@@ -305,9 +305,9 @@ export class RemoteChangeSync {
     const parentId = c.parents?.[0];
     let parentPath: string | undefined;
     if (parentId === rootMappingId) parentPath = '';
-    else if (parentId) parentPath = byId.get(parentId); // dossier suivi
+    else if (parentId) parentPath = byId.get(parentId); // tracked folder
     if (parentPath === undefined) {
-      // parent Drive inconnu (déplacé hors zone suivie) : on applique juste le nom, même dossier
+      // unknown Drive parent (moved out of the tracked zone): only apply the name, same folder
       const dir = curPath.split('/').slice(0, -1).join('/');
       return dir ? `${dir}/${newName}` : newName;
     }

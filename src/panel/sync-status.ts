@@ -1,16 +1,16 @@
 import { t } from '../i18n';
 
-/** État de synchronisation montré dans le panneau : sur mobile, Obsidian n'a pas de barre
- *  d'état, le panneau est le seul endroit où le voir. */
+/** Synchronization state shown in the panel: on mobile, Obsidian has no status
+ *  bar, the panel is the only place to see it. */
 export interface SyncStatusSnapshot {
   online: boolean;
   busy: boolean;
-  /** Fichiers modifiés ici pas encore envoyés. */
+  /** Files modified here and not yet sent. */
   pending: number;
   lastSyncAt?: number;
-  /** Accès au compte perdu : il faut se reconnecter. */
+  /** Account access lost: a reconnection is needed. */
   authNeeded: boolean;
-  /** Dernier échec de synchronisation, effacé au prochain succès. */
+  /** Last synchronization failure, cleared on the next success. */
   error?: string;
   conflicts: number;
 }
@@ -48,7 +48,7 @@ export function ago(ms: number): string {
   return t('band.hoursAgo', { count: Math.floor(min / 60) });
 }
 
-/** Une ligne, la plus importante d'abord : ce qui bloque, puis ce qui attend, puis « à jour ». */
+/** One line, most important first: what is blocking, then what is waiting, then "up to date". */
 export function statusLine(s: SyncStatusSnapshot, now: number): StatusLine {
   if (s.authNeeded) return { tone: 'error', text: t('band.reconnect'), action: 'reconnect' };
   if (!s.online) {

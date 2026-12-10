@@ -8,7 +8,7 @@ function jsonResponse(status: number, body: unknown): HttpResponse {
 }
 
 describe('listRootFiles', () => {
-  it('interroge la racine (root in parents) et mappe les fichiers', async () => {
+  it('queries the root (root in parents) and maps the files', async () => {
     const http = vi.fn(async () => jsonResponse(200, {
       files: [{ id: 'a', name: 'Note.md', mimeType: 'text/markdown' }],
     })) as unknown as HttpFn;
@@ -21,7 +21,7 @@ describe('listRootFiles', () => {
     expect(call.headers?.Authorization).toBe('Bearer AT');
   });
 
-  it('retourne [] si aucune clé files', async () => {
+  it('returns [] when there is no files key', async () => {
     const http = vi.fn(async () => jsonResponse(200, {})) as unknown as HttpFn;
     expect(await listRootFiles(http, 'AT')).toEqual([]);
   });

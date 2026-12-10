@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { diffLines, changedLineCount } from './line-diff';
 
 describe('diffLines', () => {
-  it('lignes communes, ajoutées et retirées', () => {
+  it('common, added and removed lines', () => {
     const d = diffLines('a\nb\nc', 'a\nx\nc');
     expect(d).toEqual([
       { kind: 'same', text: 'a' },
@@ -13,7 +13,7 @@ describe('diffLines', () => {
     expect(changedLineCount(d)).toBe(2);
   });
 
-  it('identiques : aucune différence', () => {
+  it('identical: no difference', () => {
     expect(changedLineCount(diffLines('a\nb', 'a\nb'))).toBe(0);
   });
 });

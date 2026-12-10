@@ -4,7 +4,7 @@ function base64url(bytes: Uint8Array): string {
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-/** Identifiant aléatoire URL-safe (Web Crypto — dispo desktop & mobile). */
+/** Random URL-safe identifier (Web Crypto — available on desktop & mobile). */
 export function genId(bytes = 32): string {
   const buf = new Uint8Array(bytes);
   crypto.getRandomValues(buf);

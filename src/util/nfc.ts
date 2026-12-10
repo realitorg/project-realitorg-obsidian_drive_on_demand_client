@@ -1,13 +1,13 @@
-/** Normalise un chemin en Unicode NFC (forme composée).
+/** Normalises a path to Unicode NFC (composed form).
  *
- *  macOS/iOS renvoient les noms de fichiers en NFD (forme décomposée : « é » = « e » +
- *  accent combinant), alors que Google Drive — et donc tout ce que le plugin stocke
- *  (état de sync, index) — utilise NFC (« é » = un seul point de code). Visuellement
- *  identiques, mais chaînes JS DIFFÉRENTES → une comparaison (Set.has, clé d'objet)
- *  échoue silencieusement (ex. un fichier synchronisé n'est plus reconnu au save).
+ *  macOS/iOS return file names in NFD (decomposed form: "é" = "e" +
+ *  combining accent), whereas Google Drive — and therefore everything the plugin stores
+ *  (sync state, index) — uses NFC ("é" = a single code point). Visually
+ *  identical, but DIFFERENT JS strings → a comparison (Set.has, object key)
+ *  fails silently (e.g. a synced file is no longer recognised on save).
  *
- *  On normalise donc en NFC tout chemin issu d'un événement Obsidian (modify/create/
- *  file-open) avant de le comparer aux chemins stockés (NFC). */
+ *  So we normalise to NFC any path coming from an Obsidian event (modify/create/
+ *  file-open) before comparing it with the stored paths (NFC). */
 export function toNfc(path: string): string {
   return path.normalize('NFC');
 }

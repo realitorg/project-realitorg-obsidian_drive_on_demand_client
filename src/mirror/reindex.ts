@@ -1,9 +1,9 @@
 import type { MirrorIndex } from './mirror-index';
 import type { SelectiveSyncState } from '../panel/selective-sync-state';
 
-/** Déplace les clés d'index ET d'état de synchronisation de `oldPath` (et de tout son
- *  sous-arbre) vers `newPath`. Utilisé quand un fichier/dossier synchronisé est renommé
- *  ou déplacé (dans un sens comme dans l'autre : local→Drive et Drive→local). */
+/** Moves the index AND sync-state keys of `oldPath` (and its whole
+ *  subtree) to `newPath`. Used when a synced file/folder is renamed
+ *  or moved (in either direction: local→Drive and Drive→local). */
 export async function reindexPaths(
   index: MirrorIndex,
   state: SelectiveSyncState,
@@ -26,8 +26,8 @@ export async function reindexPaths(
   }
 }
 
-/** Cesse de suivre `path` et tout son sous-arbre (index et état), sans toucher aux
- *  fichiers ni rétrograder les dossiers parents : l'élément a disparu d'un côté. */
+/** Stops tracking `path` and its whole subtree (index and state), without touching
+ *  files or demoting parent folders: the item disappeared on one side. */
 export async function untrackPaths(index: MirrorIndex, state: SelectiveSyncState, path: string): Promise<void> {
   for (const p of index.paths()) {
     if (p === path || p.startsWith(path + '/')) await index.delete(p);

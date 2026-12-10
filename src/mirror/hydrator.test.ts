@@ -33,7 +33,7 @@ function driveReturning(text: string): DriveClient {
 }
 
 describe('Hydrator.hydrate', () => {
-  it('télécharge le texte, écrit le fichier, marque hydraté', async () => {
+  it('downloads the text, writes the file, marks hydrated', async () => {
     const index = idx(); await index.load();
     await index.set('n.md', entry({ driveId: 'D1' }));
     const { vault, written } = fakeVault();
@@ -43,14 +43,14 @@ describe('Hydrator.hydrate', () => {
     expect(index.get('n.md')?.hydrated).toBe(true);
   });
 
-  it('renvoie already si déjà hydraté', async () => {
+  it('returns already if already hydrated', async () => {
     const index = idx(); await index.load();
     await index.set('n.md', entry({ hydrated: true }));
     const { vault } = fakeVault();
     expect(await new Hydrator(vault, index, driveReturning('x')).hydrate('n.md')).toBe('already');
   });
 
-  it('classe folder / google-native / not-mirrored', async () => {
+  it('classifies folder / google-native / not-mirrored', async () => {
     const index = idx(); await index.load();
     await index.set('dir', entry({ isFolder: true, hydrated: true }));
     await index.set('doc', entry({ mimeType: 'application/vnd.google-apps.document' }));
@@ -61,12 +61,12 @@ describe('Hydrator.hydrate', () => {
     expect(await h.hydrate('inconnu')).toBe('not-mirrored');
   });
 
-  it('hydrate un fichier binaire via readBinary/writeBinary (pas readText)', async () => {
+  it('hydrates a binary file via readBinary/writeBinary (not readText)', async () => {
     const index = idx(); await index.load();
     await index.set('img.png', entry({ mimeType: 'image/png' }));
     const { vault } = fakeVault();
     const writeBinarySpy = vi.spyOn(vault, 'writeBinary');
-    const drive = driveReturning('ignoré pour ce test'); // DriveClient réel, readText non pertinent ici
+    const drive = driveReturning('ignored for this test'); // real DriveClient, readText not relevant here
     const buf = new Uint8Array([1, 2, 3]).buffer;
     vi.spyOn(drive, 'readBinary').mockResolvedValue(buf);
     const readTextSpy = vi.spyOn(drive, 'readText');
@@ -77,7 +77,7 @@ describe('Hydrator.hydrate', () => {
     expect(readTextSpy).not.toHaveBeenCalled();
   });
 
-  it('hydrate un .md avec un MIME générique (application/octet-stream) via extension', async () => {
+  it('hydrates a .md with a generic MIME (application/octet-stream) via extension', async () => {
     const index = idx(); await index.load();
     await index.set('note.md', entry({ driveId: 'D1', mimeType: 'application/octet-stream' }));
     const { vault, written } = fakeVault();
@@ -86,7 +86,7 @@ describe('Hydrator.hydrate', () => {
     expect(written['note.md']).toBe('# contenu md');
   });
 
-  it('pose syncedHash après hydratation', async () => {
+  it('sets syncedHash after hydration', async () => {
     const index = idx(); await index.load();
     await index.set('n.md', entry({ driveId: 'D1' }));
     const { vault } = fakeVault();

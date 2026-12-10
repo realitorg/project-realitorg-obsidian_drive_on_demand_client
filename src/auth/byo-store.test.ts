@@ -9,28 +9,28 @@ function ad() {
 }
 
 describe('ByoCredentialsStore', () => {
-  it('get() renvoie null quand rien n est configuré', async () => {
+  it('get() returns null when nothing is configured', async () => {
     const store = new ByoCredentialsStore(ad().a);
     expect(await store.get()).toBeNull();
   });
 
-  it('set() puis get() restitue les identifiants (secret dé-obfusqué)', async () => {
+  it('set() then get() restores the credentials (secret de-obfuscated)', async () => {
     const { a, raw } = ad();
     const store = new ByoCredentialsStore(a);
     await store.set({ clientId: '  cid  ', clientSecret: '  sec  ' });
     expect(await store.get()).toEqual({ clientId: 'cid', clientSecret: 'sec' });
-    // le secret n'est pas en clair dans le blob persisté
+    // the secret is not in plain text in the persisted blob
     expect(raw.clientSecret).not.toBe('sec');
   });
 
-  it('clear() supprime les identifiants → retour au mode broker', async () => {
+  it('clear() removes the credentials → back to broker mode', async () => {
     const store = new ByoCredentialsStore(ad().a);
     await store.set({ clientId: 'cid', clientSecret: 'sec' });
     await store.clear();
     expect(await store.get()).toBeNull();
   });
 
-  it('get() renvoie null si client_id présent mais secret vide (config incomplète)', async () => {
+  it('get() returns null if client_id is present but the secret is empty (incomplete config)', async () => {
     const { a } = ad();
     const store = new ByoCredentialsStore(a);
     await store.set({ clientId: 'cid', clientSecret: '' });

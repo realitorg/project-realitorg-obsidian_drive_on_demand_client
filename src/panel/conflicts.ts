@@ -1,21 +1,21 @@
 import { parseConflictCopy } from '../util/conflict-name';
 import { isText } from '../mirror/hydrator';
 
-/** Note ou fichier texte (comparable ligne à ligne), sinon binaire (PDF, image…). */
+/** Note or text file (line-by-line comparable), otherwise binary (PDF, image…). */
 export function isTextPath(path: string): boolean {
   return isText('', path);
 }
 
-/** Une note et la copie de la version du drive laissée par un conflit. */
+/** A note and the copy of the drive version left behind by a conflict. */
 export interface ConflictPair {
-  /** Note gardée sur cet appareil (envoyée sur le drive). */
+  /** Note kept on this device (sent to the drive). */
   original: string;
-  /** Version du drive mise de côté. */
+  /** Drive version set aside. */
   copy: string;
   label: string;
 }
 
-/** Conflits en cours : copies dont la note d'origine existe encore, plus récentes d'abord. */
+/** Ongoing conflicts: copies whose original note still exists, most recent first. */
 export function findConflicts(paths: string[]): ConflictPair[] {
   const all = new Set(paths);
   const out: ConflictPair[] = [];
@@ -37,23 +37,23 @@ export interface ConflictResolverOptions {
   writeBinary(path: string, data: ArrayBuffer): Promise<void>;
   exists(path: string): Promise<boolean>;
   rename(oldPath: string, newPath: string): Promise<void>;
-  /** Supprime la copie selon la préférence de suppression d'Obsidian (corbeille par défaut). */
+  /** Deletes the copy according to Obsidian's deletion preference (trash by default). */
   trash(path: string): Promise<void>;
-  /** Envoie la note sur le drive. */
+  /** Sends the note to the drive. */
   push(path: string): Promise<void>;
 }
 
-/** Résout un conflit ; la copie est supprimée comme tout fichier (corbeille par défaut). */
+/** Resolves a conflict; the copy is deleted like any file (trash by default). */
 export class ConflictResolver {
   constructor(private opts: ConflictResolverOptions) {}
 
-  /** Garde la version de cet appareil. */
+  /** Keeps this device's version. */
   async keepLocal(c: ConflictPair): Promise<void> {
     await this.opts.trash(c.copy);
     await this.opts.push(c.original);
   }
 
-  /** Garde la version du drive. */
+  /** Keeps the drive version. */
   async keepRemote(c: ConflictPair): Promise<void> {
     if (isTextPath(c.original)) await this.opts.writeText(c.original, await this.opts.readText(c.copy));
     else await this.opts.writeBinary(c.original, await this.opts.readBinary(c.copy));
@@ -61,13 +61,13 @@ export class ConflictResolver {
     await this.opts.push(c.original);
   }
 
-  /** Garde les deux : la copie devient une note ordinaire sous `newPath`. */
+  /** Keeps both: the copy becomes a regular note under `newPath`. */
   async keepBoth(c: ConflictPair, newPath: string): Promise<void> {
     if (await this.opts.exists(newPath)) throw new Error(`« ${newPath} » existe déjà`);
     await this.opts.rename(c.copy, newPath);
   }
 
-  /** Fusion à la main : la version du drive est ajoutée sous la note, à trier dans l'éditeur. */
+  /** Manual merge: the drive version is appended under the note, to be sorted out in the editor. */
   async merge(c: ConflictPair, separator: string): Promise<void> {
     const local = await this.opts.readText(c.original);
     const remote = await this.opts.readText(c.copy);
@@ -77,8 +77,8 @@ export class ConflictResolver {
   }
 }
 
-/** Tout résoudre d'un coup : par note, la copie la plus récente décide ; les plus
- *  anciennes sont supprimées. Un conflit en échec est compté et sauté. */
+/** Resolve everything at once: per note, the most recent copy decides; the older
+ *  ones are deleted. A failed conflict is counted and skipped. */
 export async function resolveAll(
   resolver: ConflictResolver,
   pairs: ConflictPair[],
@@ -89,14 +89,14 @@ export async function resolveAll(
   let resolved = 0;
   let failed = 0;
   for (const copies of byNote.values()) {
-    copies.sort((a, b) => b.label.localeCompare(a.label)); // plus récente d'abord
+    copies.sort((a, b) => b.label.localeCompare(a.label)); // most recent first
     for (const [i, c] of copies.entries()) {
       try {
         if (keep === 'remote' && i === 0) await resolver.keepRemote(c);
         else await resolver.keepLocal(c);
         resolved++;
       } catch (e) {
-        console.error('[gdrive-fod] conflit non résolu', c.copy, e);
+        console.error('[gdrive-fod] unresolved conflict', c.copy, e);
         failed++;
       }
     }

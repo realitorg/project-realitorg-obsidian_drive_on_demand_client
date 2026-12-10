@@ -1,6 +1,6 @@
-/** Sérialise les opérations sur un même chemin : un envoi et un rafraîchissement du même
- *  fichier ne doivent jamais s'entrelacer (l'un lirait la révision que l'autre est en
- *  train d'écrire, et verrait un faux conflit). Chemins différents : en parallèle. */
+/** Serialises operations on the same path: an upload and a refresh of the same
+ *  file must never interleave (one would read the revision the other is
+ *  in the middle of writing, and would see a false conflict). Different paths: in parallel. */
 export class PathLocks {
   private tails = new Map<string, Promise<unknown>>();
 

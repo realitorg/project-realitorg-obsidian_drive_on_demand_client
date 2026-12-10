@@ -35,14 +35,14 @@ describe('PullManager.refreshFile', () => {
     return { pm, index, writes, updateText, getRevision, drive };
   }
 
-  it('modifs locales en attente d envoi → pas de rafraîchissement (l envoi s en charge)', async () => {
+  it('local changes waiting to be pushed → no refresh (the push takes care of it)', async () => {
     const { pm, writes, getRevision } = await edited('autre', { hasLocalPending: () => true });
     expect(await pm.refreshFile('n.md')).toBe('up-to-date');
     expect(getRevision).not.toHaveBeenCalled();
     expect(writes).toEqual([]);
   });
 
-  it('révision changée mais contenu distant inchangé → pas de conflit, fichier ouvert pas réécrit', async () => {
+  it('revision changed but remote content unchanged → no conflict, open file not rewritten', async () => {
     const { pm, index, writes, updateText } = await edited('base');
     expect(await pm.refreshFile('n.md')).toBe('up-to-date');
     expect(writes).toEqual([]);
@@ -50,14 +50,14 @@ describe('PullManager.refreshFile', () => {
     expect(index.get('n.md')?.headRevisionId).toBe('r2');
   });
 
-  it('distant identique au local (notre propre envoi) → pas de conflit, rien réécrit', async () => {
+  it('remote identical to local (our own push) → no conflict, nothing rewritten', async () => {
     const { pm, index, writes } = await edited('edit local');
     expect(await pm.refreshFile('n.md')).toBe('up-to-date');
     expect(writes).toEqual([]);
     expect(index.get('n.md')?.syncedHash).toBe(hashContent('edit local'));
   });
 
-  it('verrou partagé : un rafraîchissement attend l envoi en cours du même fichier', async () => {
+  it('shared lock: a refresh waits for the ongoing push of the same file', async () => {
     const locks = new PathLocks();
     const order: string[] = [];
     let release!: () => void;
@@ -71,7 +71,7 @@ describe('PullManager.refreshFile', () => {
     expect(order).toEqual(['push', 'pull']);
   });
 
-  it('up-to-date si la révision distante est identique', async () => {
+  it('up-to-date if the remote revision is identical', async () => {
     const index = new MirrorIndex(ad()); await index.load(); await index.set('n.md', ENTRY({ headRevisionId: 'r1' }));
     const state = new SelectiveSyncState(ad()); await state.load(); await state.setFileSynced('n.md', true);
     const drive = driveObj(); vi.spyOn(drive, 'getRevision').mockResolvedValue({ headRevisionId: 'r1' });
@@ -79,7 +79,7 @@ describe('PullManager.refreshFile', () => {
     expect(await new PullManager({ vault, drive, index, state }).refreshFile('n.md')).toBe('up-to-date');
   });
 
-  it('pulled si distant a changé et local intact', async () => {
+  it('pulled if remote changed and local intact', async () => {
     const index = new MirrorIndex(ad()); await index.load(); await index.set('n.md', ENTRY({ headRevisionId: 'r1', syncedHash: hashContent('local') }));
     const state = new SelectiveSyncState(ad()); await state.load(); await state.setFileSynced('n.md', true);
     const drive = driveObj();
@@ -93,30 +93,30 @@ describe('PullManager.refreshFile', () => {
     expect(index.get('n.md')?.syncedHash).toBe(hashContent('depuis drive'));
   });
 
-  it('conflict si distant ET local ont changé → copie conflit, garde le local', async () => {
+  it('conflict if remote AND local changed → conflict copy, keeps the local', async () => {
     const index = new MirrorIndex(ad()); await index.load(); await index.set('n.md', ENTRY({ headRevisionId: 'r1', syncedHash: hashContent('base') }));
     const state = new SelectiveSyncState(ad()); await state.load(); await state.setFileSynced('n.md', true);
     const drive = driveObj();
     vi.spyOn(drive, 'getRevision').mockResolvedValue({ headRevisionId: 'r2' });
     vi.spyOn(drive, 'readText').mockResolvedValue('version distante');
     const updateText = vi.spyOn(drive, 'updateText').mockResolvedValue('r3');
-    const { vault, writes } = vaultObj('edit local'); // local != base → édité
+    const { vault, writes } = vaultObj('edit local'); // local != base → edited
     const conflicts: string[] = [];
     const pm = new PullManager({ vault, drive, index, state, now: () => 'L', onConflict: (_p, cp) => conflicts.push(cp) });
     expect(await pm.refreshFile('n.md')).toBe('conflict');
     expect(writes).toContainEqual({ path: 'n (conflit L).md', content: 'version distante' });
     expect(conflicts).toEqual(['n (conflit L).md']);
-    // le fichier local n'est PAS écrasé (aucune écriture vers 'n.md')
+    // the local file is NOT overwritten (no write to 'n.md')
     expect(writes.some((w) => w.path === 'n.md')).toBe(false);
     expect(writes).toHaveLength(1);
-    // le local est poussé sur Drive (last-write-wins), le distant reste dans la copie conflit
+    // the local is pushed to Drive (last-write-wins), the remote stays in the conflict copy
     expect(updateText).toHaveBeenCalledWith('D', 'edit local');
-    // nouvelle baseline = local, révision issue du push adoptée
+    // new baseline = local, revision from the push adopted
     expect(index.get('n.md')?.headRevisionId).toBe('r3');
     expect(index.get('n.md')?.syncedHash).toBe(hashContent('edit local'));
   });
 
-  it('refreshAllSynced compte pulled et up-to-date', async () => {
+  it('refreshAllSynced counts pulled and up-to-date', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('a.md', ENTRY({ driveId: 'DA', headRevisionId: 'r1', syncedHash: hashContent('same') }));
     await index.set('b.md', ENTRY({ driveId: 'DB', headRevisionId: 'r1', syncedHash: hashContent('same') }));
@@ -125,13 +125,13 @@ describe('PullManager.refreshFile', () => {
     const drive = driveObj();
     vi.spyOn(drive, 'getRevision').mockImplementation(async (id: string) => (id === 'DB' ? { headRevisionId: 'r2' } : { headRevisionId: 'r1' }));
     vi.spyOn(drive, 'readText').mockResolvedValue('depuis drive');
-    const { vault } = vaultObj('same'); // local == baseline → intact → b pull propre
+    const { vault } = vaultObj('same'); // local == baseline → intact → b clean pull
     const pm = new PullManager({ vault, drive, index, state });
     const r = await pm.refreshAllSynced();
     expect(r).toEqual({ pulled: 1, conflicts: 0, failed: 0 }); // a up-to-date (r1==r1), b pulled (r2!=r1, local intact)
   });
 
-  it('refreshFile retélécharge un fichier binaire via readBinary (jamais readText)', async () => {
+  it('refreshFile re-downloads a binary file via readBinary (never readText)', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('img.png', ENTRY({ mimeType: 'image/png', headRevisionId: 'r1' }));
     const state = new SelectiveSyncState(ad()); await state.load(); await state.setFileSynced('img.png', true);
@@ -149,7 +149,7 @@ describe('PullManager.refreshFile', () => {
     expect(index.get('img.png')?.headRevisionId).toBe('r2');
   });
 
-  it('refreshFile ne retélécharge/compare jamais une note-lien Google native', async () => {
+  it('refreshFile never re-downloads/compares a native Google link note', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('Doc.md', ENTRY({ mimeType: 'application/vnd.google-apps.document', headRevisionId: 'r1' }));
     const state = new SelectiveSyncState(ad()); await state.load(); await state.setFileSynced('Doc.md', true);
@@ -160,7 +160,7 @@ describe('PullManager.refreshFile', () => {
     expect(getRevisionSpy).not.toHaveBeenCalled();
   });
 
-  it('erreur en cours de rafraîchissement : le témoin ne reste pas en spinner', async () => {
+  it('error during refresh: the indicator does not stay on spinner', async () => {
     const statuses: string[] = [];
     const { pm, drive } = await edited('distant', { onStatus: (k: string) => statuses.push(k) });
     vi.spyOn(drive, 'readText').mockRejectedValue(new Error('Drive readText 500'));
@@ -168,7 +168,7 @@ describe('PullManager.refreshFile', () => {
     expect(statuses).toEqual(['busy', 'ok']);
   });
 
-  it('binaire modifié des deux côtés : copie de conflit, la version locale est envoyée', async () => {
+  it('binary modified on both sides: conflict copy, the local version is pushed', async () => {
     const bin = (str: string) => new TextEncoder().encode(str).buffer;
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('img.png', ENTRY({ mimeType: 'image/png', headRevisionId: 'r1', md5Checksum: md5(bin('base')) }));
@@ -187,7 +187,7 @@ describe('PullManager.refreshFile', () => {
     expect(index.get('img.png')?.md5Checksum).toBe(md5(bin('local')));
   });
 
-  it('binaire modifié sur le drive seulement : remplacé par la version du drive', async () => {
+  it('binary modified on the drive only: replaced by the drive version', async () => {
     const bin = (str: string) => new TextEncoder().encode(str).buffer;
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('img.png', ENTRY({ mimeType: 'image/png', headRevisionId: 'r1', md5Checksum: md5(bin('base')) }));

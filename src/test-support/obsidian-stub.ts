@@ -1,6 +1,6 @@
-// Stub minimal du module 'obsidian' pour les tests unitaires (le vrai module n'est
-// disponible qu'à l'exécution dans Obsidian). Aliasé via vitest.config.ts. On n'expose
-// que ce dont les fichiers sous test ont besoin ; les instances servent aux `instanceof`.
+// Minimal stub of the 'obsidian' module for unit tests (the real module is only
+// available at runtime inside Obsidian). Aliased via vitest.config.ts. We only expose
+// what the files under test need; the instances serve `instanceof` checks.
 export class TFile {
   path: string;
   constructor(path = '') { this.path = path; }
@@ -15,7 +15,7 @@ export function normalizePath(p: string): string {
   return p;
 }
 export function setIcon(_el: unknown, _icon: string): void {
-  // no-op en test
+  // no-op in tests
 }
 export class App {}
 export class WorkspaceLeaf {}
@@ -40,23 +40,23 @@ export class Modal {
   onClose(): void {}
 }
 
-/** Composant de réglage : chaîne comme le vrai, et retient ce qu'on lui demande. */
+/** Setting component: chains like the real one, and remembers what it is given. */
 export class Setting {
-  nom = '';
+  name = '';
   desc = '';
-  boutons: string[] = [];
+  buttons: string[] = [];
   settingEl = { addClass() {} };
   constructor(_containerEl?: unknown) {}
-  setName(v: string): this { this.nom = v; return this; }
+  setName(v: string): this { this.name = v; return this; }
   setDesc(v: string): this { this.desc = v; return this; }
   setHeading(): this { return this; }
   addButton(cb: (b: unknown) => unknown): this {
-    const bouton = {
-      setButtonText: (v: string) => { this.boutons.push(v); return bouton; },
-      setCta: () => bouton, setClass: () => bouton, setDisabled: () => bouton,
-      onClick: () => bouton, buttonEl: { addClass() {}, show() {}, hide() {} },
+    const button = {
+      setButtonText: (v: string) => { this.buttons.push(v); return button; },
+      setCta: () => button, setClass: () => button, setDisabled: () => button,
+      onClick: () => button, buttonEl: { addClass() {}, show() {}, hide() {} },
     };
-    cb(bouton);
+    cb(button);
     return this;
   }
   addDropdown(cb: (d: unknown) => unknown): this {

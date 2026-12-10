@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { detectLang, setLang, getLang, t } from './i18n';
 
 describe('detectLang', () => {
-  it('retombe sur anglais sans window/navigator (environnement Node)', () => {
+  it('falls back to English without window/navigator (Node environment)', () => {
     expect(detectLang()).toBe('en');
   });
 });
@@ -10,35 +10,35 @@ describe('detectLang', () => {
 describe('setLang / getLang / t', () => {
   afterEach(() => setLang('fr'));
 
-  it('bascule effectivement de dictionnaire', () => {
+  it('actually switches dictionary', () => {
     setLang('fr');
     expect(t('panel.refreshButton')).toBe('Rafraîchir');
     setLang('en');
     expect(t('panel.refreshButton')).toBe('Refresh');
   });
 
-  it('interpole les paramètres', () => {
+  it('interpolates parameters', () => {
     setLang('fr');
     expect(t('main.genericError', { error: 'boom' })).toBe('Erreur : boom');
     setLang('en');
     expect(t('main.genericError', { error: 'boom' })).toBe('Error: boom');
   });
 
-  it('interpole plusieurs paramètres', () => {
+  it('interpolates several parameters', () => {
     setLang('en');
     expect(t('main.refreshSummary', { pulled: 3, conflicts: 0 })).toBe('Refreshed: 3 updated, 0 conflict(s).');
   });
 
-  it('retombe sur la clé si absente du dictionnaire', () => {
-    expect(t('cle.inexistante')).toBe('cle.inexistante');
+  it('falls back to the key when absent from the dictionary', () => {
+    expect(t('missing.key')).toBe('missing.key');
   });
 
-  it('getLang reflète setLang', () => {
+  it('getLang reflects setLang', () => {
     setLang('en');
     expect(getLang()).toBe('en');
   });
 
-  it('traduit le résumé des échecs de synchronisation', () => {
+  it('translates the sync failure summary', () => {
     setLang('fr');
     expect(t('panel.someFilesFailed', { count: 2 })).toContain('2 fichier');
     setLang('en');

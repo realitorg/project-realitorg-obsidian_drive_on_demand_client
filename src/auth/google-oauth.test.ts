@@ -18,7 +18,7 @@ function httpReturning(status: number, body: unknown): { http: HttpFn; calls: Ar
 const CREDS = { clientId: 'cid', clientSecret: 'secret', redirectUri: 'https://bounce/callback' };
 
 describe('exchangeCodeForTokens', () => {
-  it('poste le grant authorization_code en form-urlencoded et renvoie les tokens', async () => {
+  it('posts the authorization_code grant as form-urlencoded and returns the tokens', async () => {
     const { http, calls } = httpReturning(200, { access_token: 'AT', refresh_token: 'RT', expires_in: 3599 });
     const res = await exchangeCodeForTokens(http, 'the-code', CREDS);
 
@@ -34,14 +34,14 @@ describe('exchangeCodeForTokens', () => {
     expect(params.get('redirect_uri')).toBe('https://bounce/callback');
   });
 
-  it('lève une erreur explicite sur réponse non-200', async () => {
+  it('throws an explicit error on a non-200 response', async () => {
     const { http } = httpReturning(400, { error: 'invalid_grant' });
     await expect(exchangeCodeForTokens(http, 'bad', CREDS)).rejects.toThrow(/invalid_grant/);
   });
 });
 
 describe('refreshAccessToken', () => {
-  it('poste le grant refresh_token et renvoie le nouvel access token', async () => {
+  it('posts the refresh_token grant and returns the new access token', async () => {
     const { http, calls } = httpReturning(200, { access_token: 'AT2', expires_in: 3599 });
     const res = await refreshAccessToken(http, 'RT', { clientId: 'cid', clientSecret: 'secret' });
 
@@ -53,7 +53,7 @@ describe('refreshAccessToken', () => {
     expect(params.get('client_secret')).toBe('secret');
   });
 
-  it('lève sur non-200 (refresh révoqué)', async () => {
+  it('throws on non-200 (revoked refresh)', async () => {
     const { http } = httpReturning(400, { error: 'invalid_grant' });
     await expect(refreshAccessToken(http, 'RT', { clientId: 'cid', clientSecret: 'secret' })).rejects.toThrow(/invalid_grant/);
   });

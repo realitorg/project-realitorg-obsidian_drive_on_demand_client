@@ -6,8 +6,8 @@ export interface PersistAdapter {
 
 const KEY = 'rt';
 
-/** Obfuscation réversible (base64 du texte UTF-8). Pas du chiffrement :
- *  évite juste le refresh token en clair au coup d'œil dans data.json. */
+/** Reversible obfuscation (base64 of the UTF-8 text). Not encryption:
+ *  it just avoids the refresh token being readable at a glance in data.json. */
 function obfuscate(s: string): string {
   return utf8ToBase64(s);
 }

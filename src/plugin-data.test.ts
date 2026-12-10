@@ -11,7 +11,7 @@ function backing() {
 }
 
 describe('PluginDataStore + keyedAdapter', () => {
-  it('deux adaptateurs partagent le blob sans se clobbeer', async () => {
+  it('two adapters share the blob without clobbering each other', async () => {
     const b = backing();
     const store = new PluginDataStore(b.load, b.save);
     await store.init();
@@ -27,11 +27,11 @@ describe('PluginDataStore + keyedAdapter', () => {
     mData['x'] = 1;
     await mirror.save(mData);
 
-    // le disque contient les DEUX sous-objets
+    // disk contains BOTH sub-objects
     expect(b.disk.blob).toEqual({ rt: { value: 'token' }, mirror: { x: 1 } });
   });
 
-  it('init lit le blob existant', async () => {
+  it('init reads the existing blob', async () => {
     const b = backing();
     b.disk.blob = { rt: { value: 'v' } };
     const store = new PluginDataStore(b.load, b.save);

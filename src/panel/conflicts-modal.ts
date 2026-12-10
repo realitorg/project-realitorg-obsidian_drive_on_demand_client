@@ -9,7 +9,7 @@ export interface ConflictsController {
   list(): ConflictPair[];
   readText(path: string): Promise<string>;
   resolver: ConflictResolver;
-  /** Réparation complète ; renvoie le résumé à afficher. */
+  /** Full repair; returns the summary to display. */
   repair(onProgress?: (done: number, total: number) => void): Promise<string>;
   openNote(path: string): void;
 }
@@ -18,7 +18,7 @@ function fileName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
 }
 
-/** Nom proposé pour la copie gardée : `note (version drive label).md`. */
+/** Proposed name for the kept copy: `note (version drive label).md`. */
 export function keepBothName(c: ConflictPair): string {
   const dot = c.original.lastIndexOf('.');
   const slash = c.original.lastIndexOf('/');
@@ -28,7 +28,7 @@ export function keepBothName(c: ConflictPair): string {
   return `${base} (${t('conflicts.driveVersion')} ${c.label})${ext}`;
 }
 
-/** Liste des conflits en cours, avec la réparation de la synchronisation en tête. */
+/** List of ongoing conflicts, with the sync repair at the top. */
 export class ConflictsModal extends Modal {
   constructor(app: App, private ctl: ConflictsController) {
     super(app);
@@ -65,14 +65,14 @@ export class ConflictsModal extends Modal {
         row.createDiv({ cls: 'gdrive-fod-conflict-name', text: fileName(c.original) });
         const meta = row.createDiv({ cls: 'gdrive-fod-conflict-meta', text: c.label.replace('_', ' ') });
         row.onclick = () => new ConflictCompareModal(this.app, this.ctl, c, () => void this.render()).open();
-        if (!isTextPath(c.original)) continue; // binaire : pas de comptage de lignes
+        if (!isTextPath(c.original)) continue; // binary: no line counting
         void Promise.all([this.ctl.readText(c.original), this.ctl.readText(c.copy)])
           .then(([a, b]) => meta.setText(`${c.label.replace('_', ' ')} · ${t('conflicts.lines', { count: changedLineCount(diffLines(a, b)) })}`))
           .catch(() => undefined);
       }
     }
 
-    // Réparation : distincte des conflits (elle ne les tranche pas), résultat affiché ici.
+    // Repair: distinct from conflicts (it does not resolve them), result displayed here.
     const repair = el.createDiv({ cls: 'gdrive-fod-repair' });
     new Setting(repair)
       .setName(t('settings.syncNowName'))
@@ -109,7 +109,7 @@ export class ConflictsModal extends Modal {
   }
 }
 
-/** Les deux versions d'une note, différences surlignées, et les quatre façons de trancher. */
+/** The two versions of a note, differences highlighted, and the four ways to resolve. */
 export class ConflictCompareModal extends Modal {
   constructor(app: App, private ctl: ConflictsController, private c: ConflictPair, private onDone: () => void) {
     super(app);

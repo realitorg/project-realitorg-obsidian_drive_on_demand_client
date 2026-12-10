@@ -12,26 +12,26 @@ function memoryAdapter(): PersistAdapter & { raw: Record<string, unknown> } {
 }
 
 describe('TokenStore', () => {
-  it('retourne null quand rien n est stocké', async () => {
+  it('returns null when nothing is stored', async () => {
     const store = new TokenStore(memoryAdapter());
     expect(await store.getRefresh()).toBeNull();
   });
 
-  it('persiste et relit le refresh token', async () => {
+  it('persists and re-reads the refresh token', async () => {
     const adapter = memoryAdapter();
     const store = new TokenStore(adapter);
     await store.setRefresh('1//refresh-secret');
     expect(await store.getRefresh()).toBe('1//refresh-secret');
   });
 
-  it('n écrit pas le token en clair dans les données brutes', async () => {
+  it('does not write the token in plain text in the raw data', async () => {
     const adapter = memoryAdapter();
     const store = new TokenStore(adapter);
     await store.setRefresh('1//refresh-secret');
     expect(JSON.stringify(adapter.raw)).not.toContain('1//refresh-secret');
   });
 
-  it('clear efface le token', async () => {
+  it('clear erases the token', async () => {
     const store = new TokenStore(memoryAdapter());
     await store.setRefresh('x');
     await store.clear();

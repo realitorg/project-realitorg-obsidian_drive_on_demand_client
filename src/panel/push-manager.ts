@@ -23,7 +23,7 @@ export interface PushManagerOptions {
   onConflict?: (path: string, conflictPath: string) => void;
   onStatus?: (kind: 'busy' | 'ok' | 'error') => void;
   now?: () => string;
-  /** Partagé avec PullManager : envoi et rafraîchissement d'un même fichier sérialisés. */
+  /** Shared with PullManager: push and refresh of the same file are serialized. */
   locks?: PathLocks;
 }
 
@@ -52,8 +52,8 @@ export class PushManager {
     );
   }
 
-  /** Envoie tout de suite les modifications encore en attente du délai (départ de l'app :
-   *  iOS la suspend quelques secondes après, le délai n'aurait pas le temps d'expirer). */
+  /** Immediately pushes the changes still waiting on the debounce delay (app leaving:
+   *  iOS suspends it a few seconds later, the delay would not have time to expire). */
   async flushDebounced(): Promise<void> {
     const paths = [...this.timers.keys()];
     for (const p of paths) {
@@ -63,12 +63,12 @@ export class PushManager {
     await Promise.all(paths.map((p) => this.flush(p).catch((e) => this.opts.onError?.(p, e))));
   }
 
-  /** Nombre de fichiers modifiés ici pas encore envoyés. */
+  /** Number of files modified here and not yet pushed. */
   pendingCount(): number {
     return new Set([...this.timers.keys(), ...(this.opts.outbox?.all() ?? [])]).size;
   }
 
-  /** Modifications locales pas encore envoyées (délai en cours ou livret). */
+  /** Local changes not yet pushed (delay in progress or outbox). */
   hasPending(path: string): boolean {
     return this.timers.has(path) || (this.opts.outbox?.has(path) ?? false);
   }
@@ -80,22 +80,22 @@ export class PushManager {
   private async flushNow(path: string): Promise<void> {
     const entry = this.opts.index.get(path);
     if (!entry || !this.opts.state.isSynced(path)) return;
-    if (isGoogleNative(entry.mimeType)) return; // lien vers un document Google : rien à envoyer
+    if (isGoogleNative(entry.mimeType)) return; // link to a Google document: nothing to push
     if (!isText(entry.mimeType, path)) return this.flushBinary(path, entry);
     const content = await this.opts.vault.readText(path);
     const h = hashContent(content);
-    if (entry.syncedHash === h) return; // pas de vrai changement local
+    if (entry.syncedHash === h) return; // no real local change
 
     this.opts.onStatus?.('busy');
     try {
-      // conflit : le distant a-t-il bougé depuis notre dernière sync ?
+      // conflict: has the remote moved since our last sync?
       const remote = await this.opts.drive.getRevision(entry.driveId);
       if (entry.headRevisionId && remote.headRevisionId && remote.headRevisionId !== entry.headRevisionId) {
         const remoteContent = await this.opts.drive.readText(entry.driveId);
         const rh = hashContent(remoteContent);
-        // Vrai conflit seulement si le CONTENU distant diffère à la fois de ce qu'on avait
-        // synchronisé et de ce qu'on envoie : une révision qui change sans contenu nouveau
-        // (ou avec le même contenu) n'en est pas un.
+        // Real conflict only if the remote CONTENT differs from both what we had
+        // synced and what we are pushing: a revision that changes without new content
+        // (or with the same content) is not one.
         if (rh !== entry.syncedHash && rh !== h) {
           const label = (this.opts.now ?? (() => defaultConflictLabel()))();
           const cp = conflictName(path, label);
@@ -107,29 +107,29 @@ export class PushManager {
       const newRev = await this.opts.drive.updateText(entry.driveId, content);
       await this.opts.index.setSyncedHash(path, h);
       if (newRev) await this.opts.index.setRevision(path, newRev);
-      await this.opts.outbox?.remove(path); // push abouti → plus en attente
+      await this.opts.outbox?.remove(path); // push succeeded → no longer pending
       this.opts.onStatus?.('ok');
     } catch (err) {
-      // échec (typiquement hors-ligne) → on inscrit au livret pour re-tenter plus tard,
-      // garantissant qu'aucune modif locale n'est perdue même après un redémarrage.
+      // failure (typically offline) → add to the outbox to retry later,
+      // guaranteeing no local change is lost even after a restart.
       await this.opts.outbox?.add(path);
       this.opts.onStatus?.('error');
       throw err;
     }
   }
 
-  /** Binaire modifié ici (PDF annoté, image retouchée…) : envoyé octet pour octet. Conflit
-   *  si le drive a aussi changé depuis la dernière synchronisation (comparaison par MD5). */
+  /** Binary modified here (annotated PDF, retouched image…): pushed byte for byte. Conflict
+   *  if the drive also changed since the last sync (compared by MD5). */
   private async flushBinary(path: string, entry: MirrorEntry): Promise<void> {
     const local = await this.opts.vault.readBinary(path);
     const lm = md5(local);
-    if (entry.md5Checksum === lm) return; // pas de vrai changement local
+    if (entry.md5Checksum === lm) return; // no real local change
 
     this.opts.onStatus?.('busy');
     try {
       const remote = await this.opts.drive.getRevision(entry.driveId);
       if (remote.md5Checksum === lm) {
-        await this.opts.index.setMd5(path, lm); // même contenu des deux côtés
+        await this.opts.index.setMd5(path, lm); // same content on both sides
         if (remote.headRevisionId) await this.opts.index.setRevision(path, remote.headRevisionId);
       } else {
         if (entry.headRevisionId && remote.headRevisionId && remote.headRevisionId !== entry.headRevisionId
@@ -151,33 +151,33 @@ export class PushManager {
     }
   }
 
-  /** Envoie les fichiers synchronisés dont le contenu local diffère de la dernière sync
-   *  sans qu'aucun envoi ne soit prévu : modifiés juste avant que l'app soit suspendue ou
-   *  fermée (le délai de 2 s meurt avec elle, aucun événement ne le signalera plus). */
+  /** Pushes synced files whose local content differs from the last sync
+   *  with no push scheduled: modified just before the app was suspended or
+   *  closed (the 2 s delay dies with it, no event will report them anymore). */
   async pushDirty(): Promise<void> {
     for (const path of this.opts.state.allSynced()) {
       const entry = this.opts.index.get(path);
-      // jamais un fichier non téléchargé (son contenu local n'est pas le sien) ni déjà en attente
+      // never a non-downloaded file (its local content is not its own) nor one already pending
       if (!entry || entry.isFolder || !entry.hydrated || !entry.syncedHash || this.hasPending(path)) continue;
       if (isGoogleNative(entry.mimeType) || !isText(entry.mimeType, path)) continue;
       try {
         if (!(await this.opts.vault.exists(path))) continue;
-        await this.flush(path); // compare lui-même le contenu, ne fait rien s'il est inchangé
+        await this.flush(path); // compares the content itself, does nothing if unchanged
       } catch {
-        // reste au livret, re-tenté au prochain tick
+        // stays in the outbox, retried on the next tick
       }
     }
   }
 
-  /** Re-tente tous les push en attente (livret). Appelé par le planificateur au retour
-   *  en ligne / à chaque tick. Un échec laisse l'entrée dans le livret pour le tick suivant. */
+  /** Retries all pending pushes (outbox). Called by the scheduler when back
+   *  online / on every tick. A failure leaves the entry in the outbox for the next tick. */
   async flushPending(): Promise<void> {
     if (!this.opts.outbox) return;
     for (const path of this.opts.outbox.all()) {
       try {
         await this.flush(path);
       } catch {
-        // reste dans le livret, re-tenté au prochain tick
+        // stays in the outbox, retried on the next tick
       }
     }
   }

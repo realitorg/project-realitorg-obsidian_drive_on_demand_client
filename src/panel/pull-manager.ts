@@ -19,10 +19,10 @@ export interface PullManagerOptions {
   onConflict?: (path: string, conflictPath: string) => void;
   onStatus?: (kind: 'busy' | 'ok' | 'error') => void;
   now?: () => string;
-  /** Partagé avec PushManager : envoi et rafraîchissement d'un même fichier sérialisés. */
+  /** Shared with PushManager: push and refresh of the same file are serialized. */
   locks?: PathLocks;
-  /** Modifications locales en attente d'envoi : ne pas rafraîchir, l'envoi s'en charge
-   *  (et vérifie lui-même un éventuel conflit). */
+  /** Local changes waiting to be pushed: do not refresh, the push takes care of it
+   *  (and checks for a conflict itself). */
   hasLocalPending?: (path: string) => boolean;
 }
 
@@ -40,7 +40,7 @@ export class PullManager {
   private async refreshNow(path: string): Promise<RefreshResult> {
     const entry = this.opts.index.get(path);
     if (!entry || !this.opts.state.isSynced(path)) return 'not-synced';
-    if (isGoogleNative(entry.mimeType)) return 'up-to-date'; // lien statique, rien à retélécharger/comparer
+    if (isGoogleNative(entry.mimeType)) return 'up-to-date'; // static link, nothing to re-download/compare
     if (this.opts.hasLocalPending?.(path)) return 'up-to-date';
     const remote = await this.opts.drive.getRevision(entry.driveId);
     if (!remote.headRevisionId || remote.headRevisionId === entry.headRevisionId) return 'up-to-date';
@@ -48,10 +48,10 @@ export class PullManager {
     this.opts.onStatus?.('busy');
     try {
       if (!isText(entry.mimeType, path)) {
-        // binaire : comparé par MD5 (celui que donne le drive), jamais ligne à ligne
+        // binary: compared by MD5 (the one the drive gives), never line by line
         const base = entry.md5Checksum;
         if (remote.md5Checksum && remote.md5Checksum === base) {
-          await this.opts.index.setRevision(path, remote.headRevisionId); // seules les métadonnées ont bougé
+          await this.opts.index.setRevision(path, remote.headRevisionId); // only the metadata changed
           return 'up-to-date';
         }
         const local = await this.opts.vault.readBinary(path);
@@ -63,13 +63,13 @@ export class PullManager {
         }
         const buffer = await this.opts.drive.readBinary(entry.driveId);
         if (!base || lm === base) {
-          // pas de modification ici → prend la version du drive
+          // no local modification → take the drive version
           await this.opts.vault.writeBinary(path, buffer);
           await this.opts.index.setMd5(path, md5(buffer));
           await this.opts.index.setRevision(path, remote.headRevisionId);
           return 'pulled';
         }
-        // modifié des deux côtés → copie de la version du drive, on garde et envoie la locale
+        // modified on both sides → copy of the drive version, keep and push the local one
         const cp = conflictName(path, this.label());
         await this.opts.vault.writeBinary(cp, buffer);
         this.opts.onConflict?.(path, cp);
@@ -84,21 +84,21 @@ export class PullManager {
       const rc = await this.opts.drive.readText(entry.driveId);
       const rh = hashContent(rc);
       if (rh === lh || rh === entry.syncedHash) {
-        // Même contenu des deux côtés, ou distant inchangé (seule la révision a bougé) :
-        // on note la révision sans réécrire le fichier ouvert. Une édition locale éventuelle
-        // partira par l'envoi normal.
+        // Same content on both sides, or remote unchanged (only the revision moved):
+        // record the revision without rewriting the open file. Any local edit
+        // will go out through the normal push.
         await this.opts.index.setRevision(path, remote.headRevisionId);
         if (rh === lh) await this.opts.index.setSyncedHash(path, lh);
         return 'up-to-date';
       }
       if (lh === entry.syncedHash) {
-        // pas d'édition locale → prend le distant
+        // no local edit → take the remote
         await this.opts.vault.writeText(path, rc);
         await this.opts.index.setSyncedHash(path, rh);
         await this.opts.index.setRevision(path, remote.headRevisionId);
         return 'pulled';
       }
-      // les deux ont vraiment changé → copie conflit du distant, on garde le local ET on le pousse
+      // both really changed → conflict copy of the remote, keep the local AND push it
       const cp = conflictName(path, this.label());
       await this.opts.vault.writeText(cp, rc);
       this.opts.onConflict?.(path, cp);
@@ -107,7 +107,7 @@ export class PullManager {
       await this.opts.index.setSyncedHash(path, hashContent(local));
       return 'conflict';
     } finally {
-      this.opts.onStatus?.('ok'); // jamais de spinner bloqué après une erreur
+      this.opts.onStatus?.('ok'); // never a stuck spinner after an error
     }
   }
 
@@ -121,7 +121,7 @@ export class PullManager {
         if (r === 'pulled') pulled++;
         else if (r === 'conflict') conflicts++;
       } catch (e) {
-        console.error('[gdrive-fod] rafraîchissement sauté', p, e); // un fichier en échec n'arrête pas les autres
+        console.error('[gdrive-fod] refresh skipped', p, e); // one failing file does not stop the others
         failed++;
       }
     }

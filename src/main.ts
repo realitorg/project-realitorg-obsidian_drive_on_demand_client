@@ -40,10 +40,10 @@ import { ConflictsModal } from './panel/conflicts-modal';
 import { SyncStatusStore } from './panel/sync-status';
 
 const BROKER = 'https://obsidian-drive-on-demand-server.real-it.org';
-const CLIENT_ID = '509417959184-8l37q9bk12kp7t5kbj8s0ar516dr8unb.apps.googleusercontent.com'; // public (pas le secret)
+const CLIENT_ID = '509417959184-8l37q9bk12kp7t5kbj8s0ar516dr8unb.apps.googleusercontent.com'; // public (not the secret)
 const SCOPE = 'https://www.googleapis.com/auth/drive';
-/** Redirect BYO : page de rebond du broker qui renvoie le `code` brut vers obsidian://
- *  (sans échange — le broker ne détient pas le secret de l'utilisateur). */
+/** BYO redirect: broker bounce page that forwards the raw `code` to obsidian://
+ *  (no exchange; the broker does not hold the user's secret). */
 const BYO_REDIRECT = `${BROKER}/callback-byo`;
 
 export default class GoogleDriveFodPlugin extends Plugin {
@@ -53,26 +53,26 @@ export default class GoogleDriveFodPlugin extends Plugin {
   private index!: MirrorIndex;
   private hydrator!: Hydrator;
   private drive!: DriveClient;
-  /** Vues note ayant déjà reçu le bouton « synchroniser cette note » (évite les doublons). */
+  /** Note views that already received the "sync this note" button (avoids duplicates). */
   private syncActionViews = new WeakSet<MarkdownView>();
-  /** Connexion OAuth déclenchée depuis les réglages (pas de commande). */
+  /** OAuth connection triggered from the settings (no command). */
   private startAuthFn!: () => void;
-  /** Store + copie mémoire (accès synchrone) des identifiants BYO de l'utilisateur. */
+  /** Store + in-memory copy (synchronous access) of the user's BYO credentials. */
   private byoStore!: ByoCredentialsStore;
   private byoConfig: AppCredentials | null = null;
-  /** Onglet de réglages : re-rendu après connexion pour refléter l'état « connecté ». */
+  /** Settings tab: re-rendered after connecting to reflect the "connected" state. */
   private settingTab?: DriveOnDemandSettingTab;
-  /** Sélection du dossier de travail (déclenchée depuis les réglages). */
+  /** Working folder selection (triggered from the settings). */
   private openPickerFn!: () => void;
   private workingRootLabelFn!: () => string | null;
-  /** Transfert ponctuel du dossier .obsidian (boutons téléverser / tirer). */
+  /** One-off transfer of the .obsidian folder (upload / pull buttons). */
   private vaultSettings!: VaultSettingsSync;
   private workingRootId!: () => string;
-  /** Sync manuelle complète déclenchée depuis les réglages (« Synchroniser maintenant »). */
+  /** Full manual sync triggered from the settings ("Sync now"). */
   private refreshAllFn!: (onProgress?: VsProgress, token?: CancelToken) => Promise<string>;
 
   async onload(): Promise<void> {
-    // Le dossier de configuration n'est pas forcément `.obsidian` : on prend celui du vault.
+    // The config folder is not necessarily `.obsidian`: use the vault's one.
     setConfigDir(this.app.vault.configDir);
     this.data = new PluginDataStore(
       async () => ((await this.loadData()) ?? {}) as Record<string, unknown>,
@@ -105,7 +105,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
       this.drive,
       keyedAdapter(this.data, 'treeCache'),
       undefined,
-      (p) => vaultOps.listChildren(p), // fichiers locaux absents de Drive → affichés grisés
+      (p) => vaultOps.listChildren(p), // local files absent from Drive → shown greyed out
     );
     await model.load();
 
@@ -117,15 +117,15 @@ export default class GoogleDriveFodPlugin extends Plugin {
     this.vaultSettings = new VaultSettingsSync(vaultOps, this.drive);
     this.workingRootId = () => workingRoot.rootId();
 
-    // Dossier de travail : la sélection se fait depuis les réglages (pas depuis le panneau),
-    // pour rester accessible même panneau fermé.
+    // Working folder: selected from the settings (not from the panel),
+    // so it stays accessible even when the panel is closed.
     this.workingRootLabelFn = () => workingRoot.get()?.name ?? null;
     const applyWorkingRoot = async (picked: WorkingRoot | null): Promise<void> => {
       const current = workingRoot.get();
       if ((picked?.id ?? 'root') === (current?.id ?? 'root')) return; // aucun changement
       const syncedCount = syncState.allSynced().length;
       if (syncedCount > 0) {
-        // changer de racine retire du vault ce qui venait de l'ancienne (gardé sur Drive)
+        // changing root removes from the vault what came from the old one (kept on Drive)
         const ok = await confirmModal(this.app, t('picker.switchConfirm', { count: syncedCount }), t('picker.chooseThisFolder'));
         if (!ok) return;
         try {
@@ -139,7 +139,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
       else await workingRoot.reset();
       new Notice(picked ? t('panel.workingRootChanged', { name: picked.name }) : t('panel.workingRootReset'));
       model.invalidate(workingRoot.rootId());
-      // rafraîchit les panneaux ouverts, s'il y en a
+      // refresh open panels, if any
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
         const v = leaf.view;
         if (v instanceof DriveTreeView) await v.onWorkingRootChanged();
@@ -153,9 +153,9 @@ export default class GoogleDriveFodPlugin extends Plugin {
     const conflictNotice = (path: string, cp: string) =>
       new Notice(t('main.conflict', { path, conflictPath: cp }));
 
-    // Status bar : UNIQUE témoin de l'état, mis à jour en continu. Icône colorée seule
-    // (spinner = synchronisation en cours ; vert = en ligne ; rouge = hors ligne), tooltip
-    // court traduit. Connectivité suivie par les événements réseau + un poll de secours (5 s).
+    // Status bar: the ONLY state indicator, continuously updated. Colored icon only
+    // (spinner = sync in progress; green = online; red = offline), short translated
+    // tooltip. Connectivity tracked by network events + a fallback poll (5 s).
     const statusEl = this.addStatusBarItem();
     statusEl.addClass('gdrive-fod-status');
     let syncing = false;
@@ -167,7 +167,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
     statusEl.onclick = () => openConflicts();
     const renderStatus = () => {
       const kind: 'busy' | 'ok' | 'error' = syncing ? 'busy' : online ? 'ok' : 'error';
-      if (`${kind}${conflictCount}` === lastKind) return; // évite le clignotement au poll
+      if (`${kind}${conflictCount}` === lastKind) return; // avoids flicker on poll
       lastKind = `${kind}${conflictCount}`;
       statusEl.empty();
       statusEl.removeClasses(['is-ok', 'is-error', 'is-busy']);
@@ -194,19 +194,19 @@ export default class GoogleDriveFodPlugin extends Plugin {
       if (statusStore.get().online !== v) statusStore.update({ online: v });
     };
     statusStore.update({ online });
-    // Échec de synchronisation : affiché dans le bandeau du panneau, pas en notification volante.
+    // Sync failure: shown in the panel banner, not as a floating notification.
     const reportFailure = (err: unknown) => {
       if (String(err).includes('NEED_INTERACTIVE_AUTH')) statusStore.update({ authNeeded: true });
       else if (!isNetworkError(err)) statusStore.update({ error: errorText(err) });
     };
     renderStatus();
-    // synchronisation en cours → laissée prioritaire (spinner) ; sinon on/offline
+    // sync in progress → takes priority (spinner); otherwise online/offline
     const setStatus = (kind: 'busy' | 'ok' | 'error') => setSyncing(kind === 'busy');
-    // connectivité : événements instantanés + poll de secours toutes les 5 s
+    // connectivity: instant events + fallback poll every 5 s
     this.registerDomEvent(window, 'online', () => setOnline(true));
     this.registerDomEvent(window, 'offline', () => setOnline(false));
     this.registerInterval(
-      // Corps en bloc : le linter d'Obsidian (no-sample-code) plante sur un appel direct.
+      // Block body: Obsidian's linter (no-sample-code) crashes on a direct call.
       window.setInterval(() => {
         setOnline(typeof navigator !== 'undefined' ? navigator.onLine : true);
       }, 5000),
@@ -242,9 +242,9 @@ export default class GoogleDriveFodPlugin extends Plugin {
       locks, hasLocalPending: (p) => push.hasPending(p),
     });
 
-    // Synchronisation périodique CIBLÉE (5 s) : renvoie le livret (local→Drive) + rafraîchit
-    // uniquement les notes OUVERTES (Drive→local), pour qu'une note affichée reflète une
-    // édition faite ailleurs. Pausée hors-ligne ; rattrapage immédiat au retour en ligne.
+    // TARGETED periodic sync (5 s): resends the ledger (local→Drive) + refreshes
+    // only OPEN notes (Drive→local), so a displayed note reflects an
+    // edit made elsewhere. Paused offline; immediate catch-up when back online.
     const getOpenPaths = (): string[] => {
       const set = new Set<string>();
       this.app.workspace.iterateAllLeaves((leaf) => {
@@ -253,8 +253,8 @@ export default class GoogleDriveFodPlugin extends Plugin {
       });
       return [...set];
     };
-    // Re-synchronise UN dossier full-sync : matérialise les fichiers/sous-dossiers apparus sur
-    // Drive depuis la dernière fois (idempotent — ne touche jamais un fichier déjà présent en local).
+    // Re-syncs ONE full-sync folder: materializes files/subfolders that appeared on
+    // Drive since last time (idempotent: never touches a file already present locally).
     const resyncFolder = async (folderPath: string): Promise<string[]> => {
       const entry = this.index.get(folderPath);
       if (!entry?.driveId) return [];
@@ -268,9 +268,9 @@ export default class GoogleDriveFodPlugin extends Plugin {
       return res.failed;
     };
 
-    // Balayage complet (~60 s) : répercute en local les renommages / déplacements / contenu
-    // faits sur Drive pour TOUS les fichiers synchronisés ; et matérialise les NOUVEAUX fichiers
-    // apparus dans un dossier synchronisé en entier (full-sync).
+    // Full sweep (~60 s): applies locally the renames / moves / content
+    // done on Drive for ALL synced files; and materializes NEW files
+    // that appeared in a fully synced folder (full-sync).
     const refreshPanels = (): void => {
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
         const v = leaf.view;
@@ -281,10 +281,10 @@ export default class GoogleDriveFodPlugin extends Plugin {
       drive: this.drive, index: this.index, state: syncState, vault: vaultOps, pull,
       rootId: () => workingRoot.rootId(),
       adapter: keyedAdapter(this.data, 'scheduler'),
-      onRename: (o, n) => console.debug('[gdrive-fod] renommage distant', o, '→', n),
+      onRename: (o, n) => console.debug('[gdrive-fod] remote rename', o, '→', n),
       resyncFullFolder: async (folderPath) => {
         try { await resyncFolder(folderPath); }
-        catch (e) { console.error('[gdrive-fod] re-sync dossier (nouveau fichier)', folderPath, e); }
+        catch (e) { console.error('[gdrive-fod] folder re-sync (new file)', folderPath, e); }
       },
       onRemoteChanges: refreshPanels,
       hasPendingPush: (p) => outbox.all().some((q) => q === p || q.startsWith(p + '/')),
@@ -301,27 +301,27 @@ export default class GoogleDriveFodPlugin extends Plugin {
       intervalMs: 5000,
       fullScan: () => remoteSync.scan(),
       fullScanEvery: 12, // ~60 s
-      onError: (e) => console.error('[gdrive-fod] tick de synchronisation', e),
+      onError: (e) => console.error('[gdrive-fod] sync tick', e),
       onTick: (err) => {
         if (err === undefined) statusStore.update({ lastSyncAt: Date.now(), error: undefined, authNeeded: false, pending: push.pendingCount() });
         else reportFailure(err);
       },
     });
     this.register(() => scheduler.dispose());
-    // au retour en ligne : rattrapage immédiat (en plus de setOnline dans le bloc statut)
+    // when back online: immediate catch-up (in addition to setOnline in the status block)
     this.registerDomEvent(window, 'online', () => void scheduler.tick());
-    // Mobile : l'app est suspendue en arrière-plan, rien ne tourne. Au départ, on envoie
-    // tout de suite ce qui attend ; au retour, on rattrape tout sans attendre le cycle.
+    // Mobile: the app is suspended in the background, nothing runs. On leaving, send
+    // pending changes right away; on return, catch up without waiting for the cycle.
     this.registerDomEvent(activeDocument, 'visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
-        void push.flushDebounced().then(() => push.flushPending()).catch((e) => console.error('[gdrive-fod] envoi au départ', e));
+        void push.flushDebounced().then(() => push.flushPending()).catch((e) => console.error('[gdrive-fod] send on leave', e));
       } else {
         void scheduler.tick(true);
       }
     });
     this.app.workspace.onLayoutReady(() => scheduler.start());
 
-    // Conflits : copies « (conflit …) » laissées à côté des notes, à trancher depuis l'app.
+    // Conflicts: "(conflit …)" copies left next to the notes, to be resolved from the app.
     const listConflicts = () => findConflicts(this.app.vault.getFiles().map((f) => toNfc(f.path)));
     let conflictTimer: number | undefined;
     const updateConflicts = () => {
@@ -343,7 +343,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
       rename: (o, n) => vaultOps.rename(o, n),
       trash: async (p) => {
         const f = this.app.vault.getAbstractFileByPath(p);
-        if (f) await this.app.fileManager.trashFile(f); // selon la préférence de suppression ; relayé au drive si la copie y était
+        if (f) await this.app.fileManager.trashFile(f); // according to the deletion preference; relayed to the drive if the copy was there
       },
       push: (p) => push.flush(p),
     });
@@ -360,17 +360,17 @@ export default class GoogleDriveFodPlugin extends Plugin {
       this.registerEvent(this.app.vault.on('create', scheduleConflicts));
       this.registerEvent(this.app.vault.on('delete', scheduleConflicts));
       this.registerEvent(this.app.vault.on('rename', scheduleConflicts));
-      this.registerEvent(this.app.workspace.on('layout-change', scheduleConflicts)); // panneau ouvert
+      this.registerEvent(this.app.workspace.on('layout-change', scheduleConflicts)); // panel open
     });
 
-    // Bouton « synchroniser cette note » dans l'en-tête de chaque note ouverte (mobile inclus).
+    // "Sync this note" button in the header of each open note (mobile included).
     this.registerEvent(
       this.app.workspace.on('active-leaf-change', (leaf) => {
         const view = leaf?.view;
         if (view instanceof MarkdownView && !this.syncActionViews.has(view)) {
           this.syncActionViews.add(view);
-          // Une version précédente du plugin a pu laisser son bouton (rechargement, mise à
-          // jour) : on le retire, et le nôtre disparaît au déchargement. Un seul bouton.
+          // A previous plugin version may have left its button (reload, update):
+          // remove it, and ours disappears on unload. A single button.
           view.containerEl
             .querySelectorAll(`.view-action[aria-label="${t('action.syncNote')}"]`)
             .forEach((el) => el.remove());
@@ -384,7 +384,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
       }),
     );
 
-    // Suppression locale d'un élément suivi → corbeille Drive (jamais celles du plugin).
+    // Local deletion of a tracked item → Drive trash (never the plugin's own).
     const deleteRelay = new LocalDeleteRelay({
       index: this.index, state: syncState, drive: this.drive, outbox,
       isPluginRemoval: (p) => pluginRemoved.covers(p),
@@ -406,7 +406,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
         }),
       );
       this.registerEvent(this.app.vault.on('delete', (file) => deleteRelay.onDelete(toNfc(file.path))));
-      // Déplacement / renommage local (glisser un fichier dans un dossier synchronisé, etc.)
+      // Local move / rename (dragging a file into a synced folder, etc.)
       this.registerEvent(
         this.app.vault.on('rename', (file, oldPath) => {
           void this.handleLocalRename(create, file, oldPath).catch((e) => new Notice(t('main.createError', { error: errorText(e) })));
@@ -447,8 +447,8 @@ export default class GoogleDriveFodPlugin extends Plugin {
       name: t('command.movePanelLeft'),
       callback: () => void this.movePanel('left'),
     });
-    // Après registerView : si le plugin est activé une fois l'interface prête, ce rappel
-    // s'exécute tout de suite et doit trouver la vue déjà enregistrée.
+    // After registerView: if the plugin is enabled once the UI is ready, this callback
+    // runs immediately and must find the view already registered.
     this.app.workspace.onLayoutReady(() => void this.placePanelOnce());
 
     this.registerObsidianProtocolHandler('google-drive-fod-auth', async (params) => {
@@ -463,8 +463,8 @@ export default class GoogleDriveFodPlugin extends Plugin {
       }
       this.pendingState = null;
       try {
-        // Mode BYO : le broker a rebondi le `code` brut → on l'échange DIRECTEMENT chez Google
-        // avec les identifiants de l'utilisateur (le broker n'a jamais vu son secret).
+        // BYO mode: the broker bounced the raw `code` → we exchange it DIRECTLY with Google
+        // using the user's credentials (the broker never saw their secret).
         if (params.code && this.byoConfig) {
           const tokens = await exchangeCodeForTokens(obsidianHttp, params.code, { ...this.byoConfig, redirectUri: BYO_REDIRECT });
           if (!tokens.refreshToken) { new Notice(t('main.tokenFetchFailed')); return; }
@@ -473,7 +473,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
           this.onConnected();
           return;
         }
-        // Mode managé : le broker a déjà échangé le code et stocké le refresh sous un pairing.
+        // Managed mode: the broker already exchanged the code and stored the refresh under a pairing.
         if (!params.pairing) { new Notice(t('main.invalidCallback')); return; }
         const res = await obsidianHttp({ url: `${BROKER}/claim?pairing=${encodeURIComponent(params.pairing)}` });
         if (res.status !== 200) { new Notice(t('main.tokenFetchFailed')); return; }
@@ -486,8 +486,8 @@ export default class GoogleDriveFodPlugin extends Plugin {
       }
     });
 
-    // Connexion OAuth : déclenchée depuis l'onglet de réglages (plus de commande).
-    // Mode BYO → identifiants + redirect de l'utilisateur ; sinon → broker managé Real-IT.
+    // OAuth connection: triggered from the settings tab (no more command).
+    // BYO mode → user's credentials + redirect; otherwise → Real-IT managed broker.
     this.startAuthFn = () => {
       this.pendingState = genId(16);
       const url = this.byoConfig
@@ -496,16 +496,16 @@ export default class GoogleDriveFodPlugin extends Plugin {
       window.open(url, '_blank');
     };
 
-    // « Réparer » (réglages et liste des conflits) : confronte tout au drive, en une passe.
-    // Chaque étape saute ce qui échoue et le compte, rien ne bloque la suite.
+    // "Repair" (settings and conflict list): reconciles everything with the drive, in one pass.
+    // Each step skips what fails and counts it; nothing blocks the rest.
     this.refreshAllFn = async (onProgress?: VsProgress, token?: CancelToken): Promise<string> => {
       setStatus('busy');
       try {
         await push.flushDebounced();
-        await push.pushDirty(); // modifications locales jamais envoyées
+        await push.pushDirty(); // local changes never sent
         await push.flushPending();
         token?.throwIfCancelled();
-        const rep = await remoteSync.repair(onProgress); // supprimés, renommés, déplacés
+        const rep = await remoteSync.repair(onProgress); // deleted, renamed, moved
         token?.throwIfCancelled();
         const r = await pull.refreshAllSynced(); // contenus
         const allFull = syncState.allFullFolders();
@@ -516,9 +516,9 @@ export default class GoogleDriveFodPlugin extends Plugin {
         for (const folderPath of topLevelFull) {
           token?.throwIfCancelled();
           try {
-            allFailed.push(...await resyncFolder(folderPath)); // nouveautés des dossiers complets
+            allFailed.push(...await resyncFolder(folderPath)); // new items in full folders
           } catch (e) {
-            console.error('[gdrive-fod] échec re-scan dossier', folderPath, e);
+            console.error('[gdrive-fod] folder re-scan failed', folderPath, e);
             allFailed.push(folderPath);
           }
         }
@@ -553,12 +553,12 @@ export default class GoogleDriveFodPlugin extends Plugin {
           const msgKey = messageKeys[result];
           if (msgKey) new Notice(t(msgKey));
         } catch (e) {
-          // Pas encore téléchargé : sans réseau, rien à afficher ; le dire simplement.
+          // Not downloaded yet: without network there is nothing to show; say so simply.
           new Notice(isNetworkError(e) ? t('main.hydrationOffline') : t('main.hydrationError', { error: errorText(e) }));
           return;
         }
-        // Déjà sur l'appareil : la vérification d'une version plus récente est un bonus ;
-        // hors ligne, on ouvre la copie locale sans message.
+        // Already on the device: checking for a newer version is a bonus;
+        // offline, open the local copy without any message.
         if (!syncState.isSynced(path) || !online) return;
         try {
           await pull.refreshFile(path);
@@ -572,9 +572,9 @@ export default class GoogleDriveFodPlugin extends Plugin {
     );
   }
 
-  /** Déplacement/renommage local → Drive. Un dossier déplacé DANS une zone synchronisée
-   *  ne génère qu'un seul événement `rename` (pas un par enfant) : on énumère donc ses
-   *  fichiers pour les synchroniser (no-op si déjà suivis, ex. dossier déjà synchronisé). */
+  /** Local move/rename → Drive. A folder moved INTO a synced area
+   *  triggers only a single `rename` event (not one per child): so we enumerate its
+   *  files to sync them (no-op if already tracked, e.g. folder already synced). */
   private async handleLocalRename(create: CreateManager, file: TAbstractFile, oldPath: string): Promise<void> {
     const isFolder = file instanceof TFolder;
     await create.handleRename(toNfc(oldPath), toNfc(file.path), isFolder);
@@ -589,8 +589,8 @@ export default class GoogleDriveFodPlugin extends Plugin {
     }
   }
 
-  /** Synchronise UNE note (bouton dans l'en-tête) : tire le distant (avec gestion de conflit)
-   *  puis pousse le local. Feedback via la status bar + une notification. */
+  /** Syncs ONE note (header button): pulls the remote (with conflict handling)
+   *  then pushes the local. Feedback via the status bar + a notification. */
   private async syncOneNote(
     pull: PullManager,
     push: PushManager,
@@ -614,86 +614,86 @@ export default class GoogleDriveFodPlugin extends Plugin {
     }
   }
 
-  // --- API publique pour l'onglet de réglages ---
+  // --- Public API for the settings tab ---
 
-  /** Un compte Google est-il connecté ? */
+  /** Is a Google account connected? */
   isConnected(): Promise<boolean> {
     return this.auth.isConnected();
   }
 
-  /** Email du compte connecté (peut échouer si hors-ligne). */
+  /** Email of the connected account (may fail when offline). */
   async accountEmail(): Promise<string | undefined> {
     return (await this.drive.aboutUser()).email;
   }
 
-  /** Déconnecte le compte (oublie le refresh token). */
+  /** Disconnects the account (forgets the refresh token). */
   disconnect(): Promise<void> {
     return this.auth.disconnect();
   }
 
-  /** Lance la connexion OAuth Google (ouvre le navigateur). */
+  /** Starts the Google OAuth connection (opens the browser). */
   startAuth(): void {
     this.startAuthFn();
   }
 
-  /** Après connexion réussie (retour OAuth) : notifie + rafraîchit l'onglet de réglages
-   *  s'il est ouvert (sinon il resterait figé sur « Connecter mon compte »). */
+  /** After a successful connection (OAuth return): notifies + refreshes the settings tab
+   *  if open (otherwise it would stay stuck on "Connect my account"). */
   private onConnected(): void {
     new Notice(t('settings.connectedOk'));
     this.settingTab?.refresh();
   }
 
-  /** Nom du dossier de travail, ou null si c'est la racine du Drive. */
+  /** Name of the working folder, or null if it is the Drive root. */
   getWorkingRootName(): string | null {
     return this.workingRootLabelFn();
   }
 
-  /** Ouvre le sélecteur de dossier de travail. */
+  /** Opens the working folder picker. */
   openWorkingRootPicker(): void {
     this.openPickerFn();
   }
 
-  /** Réglages du vault : cet appareil → Drive (écrase la version distante). */
+  /** Vault settings: this device → Drive (overwrites the remote version). */
   pushVaultSettings(onProgress?: VsProgress, token?: CancelToken): Promise<{ created: number; updated: number }> {
     return this.vaultSettings.push(this.workingRootId(), onProgress, token);
   }
 
-  /** Réglages du vault : Drive → cet appareil (écrase la version locale). */
+  /** Vault settings: Drive → this device (overwrites the local version). */
   pullVaultSettings(onProgress?: VsProgress, token?: CancelToken): Promise<{ pulled: number } | 'absent'> {
     return this.vaultSettings.pull(this.workingRootId(), onProgress, token);
   }
 
-  /** Identifiants BYO actuellement configurés (mode avancé), ou null (mode broker). */
+  /** Currently configured BYO credentials (advanced mode), or null (broker mode). */
   getByoConfig(): AppCredentials | null {
     return this.byoConfig;
   }
 
-  /** Enregistre des identifiants BYO. Change de projet Google → on oublie l'ancienne
-   *  session (refresh token de l'ancien projet devenu invalide) : reconnexion nécessaire. */
+  /** Saves BYO credentials. Switching Google project → the old session is forgotten
+   *  (refresh token of the old project became invalid): reconnection required. */
   async setByoConfig(creds: AppCredentials): Promise<void> {
     await this.byoStore.set(creds);
     this.byoConfig = await this.byoStore.get();
     await this.auth.disconnect();
   }
 
-  /** Repasse en mode broker managé (oublie les identifiants BYO + la session). */
+  /** Switches back to managed broker mode (forgets the BYO credentials + the session). */
   async clearByoConfig(): Promise<void> {
     await this.byoStore.clear();
     this.byoConfig = null;
     await this.auth.disconnect();
   }
 
-  /** URI de redirection à enregistrer dans le projet Google Cloud de l'utilisateur (BYO). */
+  /** Redirect URI to register in the user's Google Cloud project (BYO). */
   byoRedirectUri(): string {
     return BYO_REDIRECT;
   }
 
-  /** Ouvre le panneau explorateur Drive. */
+  /** Opens the Drive explorer panel. */
   openPanel(): Promise<void> {
     return this.activateDriveView();
   }
 
-  /** Envoi automatique des fichiers créés dans un dossier présent sur le drive (activé par défaut). */
+  /** Automatic upload of files created in a folder present on the drive (enabled by default). */
   isAutoUpload(): boolean {
     const prefs = this.data.get().prefs as { autoUpload?: boolean } | undefined;
     return prefs?.autoUpload !== false;
@@ -705,7 +705,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
     await this.data.persist();
   }
 
-  /** Réparation complète de la synchronisation ; renvoie le résumé à afficher. */
+  /** Full sync repair; returns the summary to display. */
   syncNow(onProgress?: VsProgress, token?: CancelToken): Promise<string> {
     return this.refreshAllFn(onProgress, token);
   }
@@ -722,8 +722,8 @@ export default class GoogleDriveFodPlugin extends Plugin {
     void workspace.revealLeaf(leaf);
   }
 
-  /** Déplace le panneau dans la barre latérale choisie. Sur mobile, un onglet ne se glisse
-   *  pas d'une barre à l'autre : sans cette commande, le panneau resterait où il a été posé. */
+  /** Moves the panel to the chosen sidebar. On mobile, a tab cannot be dragged
+   *  from one sidebar to the other: without this command, the panel would stay where it was placed. */
   private async movePanel(side: 'left' | 'right'): Promise<void> {
     const { workspace } = this.app;
     workspace.detachLeavesOfType(VIEW_TYPE);
@@ -733,15 +733,15 @@ export default class GoogleDriveFodPlugin extends Plugin {
     void workspace.revealLeaf(leaf);
   }
 
-  /** Une seule fois, pose le panneau comme onglet de la barre latérale droite, sans lui
-   *  donner le focus : la gauche reste à l'explorateur de fichiers. Sans cela, sur mobile, rien n'indique où il se trouve : le ruban y
-   *  est replié dans un menu. Un panneau déjà ouvert n'est jamais déplacé, où qu'il soit :
-   *  la disposition appartient à l'utilisateur. Une seule fois : un panneau fermé ensuite
-   *  n'est pas rouvert à chaque lancement. */
+  /** Once only, places the panel as a tab of the right sidebar, without giving it
+   *  focus: the left one stays on the file explorer. Without this, on mobile, nothing says where it is: the ribbon
+   *  is folded into a menu. An already open panel is never moved, wherever it is:
+   *  the layout belongs to the user. Once only: a panel closed afterwards
+   *  is not reopened at each launch. */
   private async placePanelOnce(): Promise<void> {
     const store = keyedAdapter(this.data, 'panel');
     const state = await store.load();
-    // `placedLeft` : drapeau des versions qui posaient le panneau à gauche.
+    // `placedLeft`: flag from versions that placed the panel on the left.
     if (state.placed || state.placedLeft) return;
     const { workspace } = this.app;
     if (workspace.getLeavesOfType(VIEW_TYPE).length === 0) {

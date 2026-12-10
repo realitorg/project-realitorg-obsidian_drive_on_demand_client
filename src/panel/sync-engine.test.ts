@@ -12,7 +12,7 @@ import type { TreeNode } from './tree-model';
 import type { HttpFn, HttpResponse } from '../http';
 import { setConfigDir } from '../mirror/tree-mirror';
 
-// Dans Obsidian, le plugin lit ce dossier dans Vault#configDir au chargement.
+// In Obsidian, the plugin reads this folder from Vault#configDir at load time.
 setConfigDir('.obsidian');
 
 function adapters() {
@@ -56,7 +56,7 @@ const node = (path: string, isFolder = false, id = `id:${path}`): TreeNode => ({
 });
 
 describe('SyncEngine', () => {
-  it('syncFile matérialise + hydrate + marque synchronisé', async () => {
+  it('syncFile materializes + hydrates + marks as synchronized', async () => {
     const { vault, folders, written } = fakeVault();
     const index = new MirrorIndex(adapters()); await index.load();
     const state = new SelectiveSyncState(adapters()); await state.load();
@@ -69,7 +69,7 @@ describe('SyncEngine', () => {
     expect(state.fileState('a/b.md')).toBe('checked');
   });
 
-  it('syncFile respecte un token déjà annulé', async () => {
+  it('syncFile honors an already cancelled token', async () => {
     const { vault } = fakeVault();
     const index = new MirrorIndex(adapters()); await index.load();
     const state = new SelectiveSyncState(adapters()); await state.load();
@@ -77,11 +77,11 @@ describe('SyncEngine', () => {
     const eng = new SyncEngine(vault, index, hydrator, driveText('# c'), state);
     const token = new CancelToken();
     token.cancel();
-    await expect(eng.syncFile(node('a/b.md'), token)).rejects.toThrow('Annulé');
+    await expect(eng.syncFile(node('a/b.md'), token)).rejects.toThrow('Cancelled');
     expect(state.fileState('a/b.md')).toBe('unchecked');
   });
 
-  it('unsyncFile retire du vault et démarque', async () => {
+  it('unsyncFile removes from the vault and unmarks', async () => {
     const { vault, files } = fakeVault();
     const index = new MirrorIndex(adapters()); await index.load();
     const state = new SelectiveSyncState(adapters()); await state.load();
@@ -93,7 +93,7 @@ describe('SyncEngine', () => {
     expect(state.fileState('n.md')).toBe('unchecked');
   });
 
-  it('applyFolderSync matérialise tout le sous-arbre et marque le dossier plein', async () => {
+  it('applyFolderSync materializes the whole subtree and marks the folder full', async () => {
     const subtree = [
       { id: 'd', name: 'sub', mimeType: 'application/vnd.google-apps.folder', modifiedTime: 't' },
       { id: 'f1', name: 'x.md', mimeType: 'text/markdown', modifiedTime: 't' },
@@ -113,7 +113,7 @@ describe('SyncEngine', () => {
     expect(written['dir/x.md']).toBe('# data');
   });
 
-  it('applyFolderSync notifie onFileDone après CHAQUE fichier (pas seulement à la fin)', async () => {
+  it('applyFolderSync calls onFileDone after EACH file (not only at the end)', async () => {
     const subtree = [
       { id: 'f1', name: 'a.md', mimeType: 'text/markdown', modifiedTime: 't' },
       { id: 'f2', name: 'b.md', mimeType: 'text/markdown', modifiedTime: 't' },
@@ -129,8 +129,8 @@ describe('SyncEngine', () => {
     const plan = await eng.planFolderSync(dirNode);
 
     const doneOrder: string[] = [];
-    // à chaque callback, l'état DOIT déjà refléter ce fichier comme synchronisé —
-    // sinon l'UI ferait disparaître le spinner avant que la checkbox soit vraiment cochée
+    // at each callback, the state MUST already reflect this file as synchronized —
+    // otherwise the UI would hide the spinner before the checkbox is actually checked
     const checkedAtCallTime: boolean[] = [];
     await eng.applyFolderSync(dirNode, plan, undefined, (path) => {
       doneOrder.push(path);
@@ -140,7 +140,7 @@ describe('SyncEngine', () => {
     expect(checkedAtCallTime).toEqual([true, true, true]);
   });
 
-  it('applyFolderSync sans onFileDone fonctionne comme avant (paramètre optionnel)', async () => {
+  it('applyFolderSync without onFileDone works as before (optional parameter)', async () => {
     const subtree = [{ id: 'f1', name: 'x.md', mimeType: 'text/markdown', modifiedTime: 't' }];
     const { vault } = fakeVault();
     const index = new MirrorIndex(adapters()); await index.load();
@@ -153,7 +153,7 @@ describe('SyncEngine', () => {
     expect(result.failed).toEqual([]);
   });
 
-  it('unsyncFolder retire tout le sous-arbre et remet l état à zéro', async () => {
+  it('unsyncFolder removes the whole subtree and resets the state', async () => {
     const subtree = [
       { id: 'd', name: 'sub', mimeType: 'application/vnd.google-apps.folder', modifiedTime: 't' },
       { id: 'f1', name: 'x.md', mimeType: 'text/markdown', modifiedTime: 't' },
@@ -173,7 +173,7 @@ describe('SyncEngine', () => {
     expect(files.has('dir/x.md')).toBe(false);
   });
 
-  it('unsyncAll retire tous les fichiers synchronisés et vide état + index (changement de dossier de travail)', async () => {
+  it('unsyncAll removes all synchronized files and clears state + index (working folder change)', async () => {
     const subtree = [
       { id: 'd', name: 'sub', mimeType: 'application/vnd.google-apps.folder', modifiedTime: 't' },
       { id: 'f1', name: 'x.md', mimeType: 'text/markdown', modifiedTime: 't' },
@@ -196,18 +196,18 @@ describe('SyncEngine', () => {
     expect(files.has('dir/x.md')).toBe(false);
   });
 
-  it('syncFile n écrase jamais un fichier préexistant (data-safety)', async () => {
+  it('syncFile never overwrites a pre-existing file (data-safety)', async () => {
     const { vault, files, written } = fakeVault();
-    files.add('perso.md'); // fichier utilisateur déjà présent
+    files.add('personal.md'); // user file already present
     const index = new MirrorIndex(adapters()); await index.load();
     const state = new SelectiveSyncState(adapters()); await state.load();
     const hydrator = new Hydrator(vault, index, driveText('DEPUIS DRIVE'));
     const eng = new SyncEngine(vault, index, hydrator, driveText('DEPUIS DRIVE'), state);
-    await eng.syncFile(node('perso.md'));
-    expect(written['perso.md']).toBeUndefined(); // contenu Drive PAS écrit par-dessus
+    await eng.syncFile(node('personal.md'));
+    expect(written['personal.md']).toBeUndefined(); // Drive content NOT written on top
   });
 
-  it('unsyncFile prune les dossiers parents devenus vides', async () => {
+  it('unsyncFile prunes parent folders that became empty', async () => {
     const { vault, files, folders } = fakeVault();
     const index = new MirrorIndex(adapters()); await index.load();
     const state = new SelectiveSyncState(adapters()); await state.load();
@@ -220,7 +220,7 @@ describe('SyncEngine', () => {
     expect(folders.has('a')).toBe(false);
   });
 
-  it('unsyncFile garde un dossier parent non vide', async () => {
+  it('unsyncFile keeps a non-empty parent folder', async () => {
     const { vault, folders } = fakeVault();
     const index = new MirrorIndex(adapters()); await index.load();
     const state = new SelectiveSyncState(adapters()); await state.load();
@@ -229,25 +229,25 @@ describe('SyncEngine', () => {
     await eng.syncFile(node('a/b/c.md'));
     await eng.syncFile(node('a/b/d.md'));
     await eng.unsyncFile('a/b/c.md');
-    expect(folders.has('a/b')).toBe(true); // d.md est encore là
+    expect(folders.has('a/b')).toBe(true); // d.md is still there
   });
 
-  it('unsyncFolder ne supprime jamais un fichier utilisateur non suivi (data-safety)', async () => {
+  it('unsyncFolder never deletes an untracked user file (data-safety)', async () => {
     const { vault, files, folders } = fakeVault();
     const index = new MirrorIndex(adapters()); await index.load();
     const state = new SelectiveSyncState(adapters()); await state.load();
     const hydrator = new Hydrator(vault, index, driveText('# c'));
     const eng = new SyncEngine(vault, index, hydrator, driveText('# c'), state);
     await eng.syncFile(node('A/B/c.md'));
-    files.add('A/user.md'); // fichier utilisateur jamais synchronisé par le plugin
+    files.add('A/user.md'); // user file never synchronized by the plugin
     await eng.unsyncFolder(node('A', true));
-    expect(files.has('A/user.md')).toBe(true); // préservé
-    expect(files.has('A/B/c.md')).toBe(false); // fichier suivi supprimé
-    expect(folders.has('A/B')).toBe(false); // sous-dossier devenu vide, prune
-    expect(folders.has('A')).toBe(true); // gardé car user.md y reste
+    expect(files.has('A/user.md')).toBe(true); // preserved
+    expect(files.has('A/B/c.md')).toBe(false); // tracked file deleted
+    expect(folders.has('A/B')).toBe(false); // subfolder that became empty, pruned
+    expect(folders.has('A')).toBe(true); // kept because user.md stays in it
   });
 
-  it('applyFolderSync inclut désormais les fichiers binaires (plus exclus)', async () => {
+  it('applyFolderSync now includes binary files (no longer excluded)', async () => {
     const subtree = [
       { id: 'f1', name: 'x.md', mimeType: 'text/markdown', modifiedTime: 't' },
       { id: 'f2', name: 'pic.png', mimeType: 'image/png', modifiedTime: 't' },
@@ -267,17 +267,17 @@ describe('SyncEngine', () => {
     await eng.applyFolderSync(dirNode, plan);
     expect(written['dir/x.md']).toBe('# data');
     expect(state.fileState('dir/x.md')).toBe('checked');
-    // les fichiers binaires (non Google-natifs) sont désormais matérialisés eux aussi
+    // binary files (non Google-native) are now materialized too
     expect(files.has('dir/pic.png')).toBe(true);
     expect(state.fileState('dir/pic.png')).toBe('checked');
     expect(index.get('dir/pic.png')).toBeDefined();
-    // vérifier que writeBinary a été appelé avec le buffer exact
+    // check that writeBinary was called with the exact buffer
     expect(writeBinarySpy).toHaveBeenCalledWith('dir/pic.png', mockBuffer);
-    // vérifier que le mimeType est correctement stocké dans l index
+    // check that the mimeType is correctly stored in the index
     expect(index.get('dir/pic.png')?.mimeType).toBe('image/png');
   });
 
-  it('applyFolderSync indexe les dossiers avec leur driveId', async () => {
+  it('applyFolderSync indexes folders with their driveId', async () => {
     const subtree = [
       { id: 'dsub', name: 'sub', mimeType: 'application/vnd.google-apps.folder', modifiedTime: 't' },
       { id: 'f1', name: 'x.md', mimeType: 'text/markdown', modifiedTime: 't' },
@@ -295,7 +295,7 @@ describe('SyncEngine', () => {
     expect(index.get('dir/sub')?.driveId).toBe('dsub');
   });
 
-  it('applyFolderSync annulé en cours de route : les fichiers créés pendant cette tentative sont défaits', async () => {
+  it('applyFolderSync cancelled midway: files created during this attempt are undone', async () => {
     const subtree = [
       { id: 'f1', name: 'a.md', mimeType: 'text/markdown', modifiedTime: 't' },
       { id: 'f2', name: 'b.md', mimeType: 'text/markdown', modifiedTime: 't' },
@@ -309,22 +309,22 @@ describe('SyncEngine', () => {
     const dirNode = node('dir', true, 'dir-id');
     const plan = await eng.planFolderSync(dirNode);
     const token = new CancelToken();
-    // annule dès que le premier fichier est indexé (juste avant le 2e tour de boucle)
+    // cancel as soon as the first file is indexed (just before the 2nd loop iteration)
     const originalSet = index.set.bind(index);
     vi.spyOn(index, 'set').mockImplementation(async (p: string, e: MirrorEntry) => {
       const r = await originalSet(p, e);
       if (p === 'dir/a.md') token.cancel();
       return r;
     });
-    await expect(eng.applyFolderSync(dirNode, plan, token)).rejects.toThrow('Annulé');
-    // a.md a été matérialisé PENDANT cette tentative : annulation = défait (rollback)
+    await expect(eng.applyFolderSync(dirNode, plan, token)).rejects.toThrow('Cancelled');
+    // a.md was materialized DURING this attempt: cancellation = undone (rollback)
     expect(state.fileState('dir/a.md')).toBe('unchecked');
     expect(files.has('dir/a.md')).toBe(false);
-    // b.md n a jamais été traité
+    // b.md was never processed
     expect(state.fileState('dir/b.md')).toBe('unchecked');
   });
 
-  it('annulation : ne défait PAS un fichier déjà synchronisé d une exécution précédente', async () => {
+  it('cancellation: does NOT undo a file already synchronized by a previous run', async () => {
     const subtree = [
       { id: 'f1', name: 'a.md', mimeType: 'text/markdown', modifiedTime: 't' },
       { id: 'f2', name: 'b.md', mimeType: 'text/markdown', modifiedTime: 't' },
@@ -337,10 +337,10 @@ describe('SyncEngine', () => {
     const eng = new SyncEngine(vault, index, hydrator, drive, state);
     const dirNode = node('dir', true, 'dir-id');
     const plan = await eng.planFolderSync(dirNode);
-    // a.md est déjà présent/synchronisé d'une tentative précédente
+    // a.md is already present/synchronized from a previous attempt
     await eng.syncFile({ ...node('dir/a.md'), id: 'f1' });
     expect(state.fileState('dir/a.md')).toBe('checked');
-    // 2e tentative : annulée juste après avoir matérialisé b.md (nouveau cette fois)
+    // 2nd attempt: cancelled right after materializing b.md (new this time)
     const token = new CancelToken();
     const originalSet = index.set.bind(index);
     vi.spyOn(index, 'set').mockImplementation(async (p: string, e: MirrorEntry) => {
@@ -348,16 +348,16 @@ describe('SyncEngine', () => {
       if (p === 'dir/b.md') token.cancel();
       return r;
     });
-    await expect(eng.applyFolderSync(dirNode, plan, token)).rejects.toThrow('Annulé');
-    // a.md (préexistant) doit rester synchronisé — jamais touché par le rollback
+    await expect(eng.applyFolderSync(dirNode, plan, token)).rejects.toThrow('Cancelled');
+    // a.md (pre-existing) must stay synchronized — never touched by the rollback
     expect(state.fileState('dir/a.md')).toBe('checked');
-    expect(files.has('dir/a.md')).toBe(true);  // préexistant : jamais touché sur le disque
-    // b.md (nouveau cette exécution) doit être défait
+    expect(files.has('dir/a.md')).toBe(true);  // pre-existing: never touched on disk
+    // b.md (new this run) must be undone
     expect(state.fileState('dir/b.md')).toBe('unchecked');
-    expect(files.has('dir/b.md')).toBe(false); // créé cette exécution : bien retiré du disque
+    expect(files.has('dir/b.md')).toBe(false); // created this run: properly removed from disk
   });
 
-  it('unsyncFolder annulé en cours de route : les fichiers déjà retirés restent démarqués, les autres restent synchronisés', async () => {
+  it('unsyncFolder cancelled midway: files already removed stay unmarked, the others stay synchronized', async () => {
     const subtree = [
       { id: 'f1', name: 'a.md', mimeType: 'text/markdown', modifiedTime: 't' },
       { id: 'f2', name: 'b.md', mimeType: 'text/markdown', modifiedTime: 't' },
@@ -374,28 +374,28 @@ describe('SyncEngine', () => {
     expect(state.fileState('dir/b.md')).toBe('checked');
 
     const token = new CancelToken();
-    // annule dès que le premier fichier est retiré du vault
+    // cancel as soon as the first file is removed from the vault
     const originalRemove = vault.remove.bind(vault);
     vi.spyOn(vault, 'remove').mockImplementation(async (p: string) => {
       await originalRemove(p);
       if (p === 'dir/a.md') token.cancel();
     });
-    await expect(eng.unsyncFolder(dirNode, token)).rejects.toThrow('Annulé');
-    // a.md a été physiquement supprimé ET démarqué malgré l'annulation
+    await expect(eng.unsyncFolder(dirNode, token)).rejects.toThrow('Cancelled');
+    // a.md was physically deleted AND unmarked despite the cancellation
     expect(files.has('dir/a.md')).toBe(false);
     expect(state.fileState('dir/a.md')).toBe('unchecked');
-    // b.md n a jamais été traité : toujours présent et toujours marqué synchronisé
+    // b.md was never processed: still present and still marked as synchronized
     expect(files.has('dir/b.md')).toBe(true);
     expect(state.fileState('dir/b.md')).toBe('checked');
   });
 
-  it('unsyncFolder retire un dossier resté vide (aucun fichier synchronisé dedans)', async () => {
+  it('unsyncFolder removes a folder left empty (no synchronized file in it)', async () => {
     const { vault, folders } = fakeVault();
     const index = new MirrorIndex(adapters()); await index.load();
     const state = new SelectiveSyncState(adapters()); await state.load();
     const hydrator = new Hydrator(vault, index, driveText('x'));
     const eng = new SyncEngine(vault, index, hydrator, driveText('x'), state);
-    // simule un dossier vide coché : créé par applyFolderSync avec un subtree vide
+    // simulates a checked empty folder: created by applyFolderSync with an empty subtree
     const dirNode = node('dir-vide', true, 'dir-id');
     await eng.applyFolderSync(dirNode, []);
     expect(folders.has('dir-vide')).toBe(true);
@@ -404,7 +404,7 @@ describe('SyncEngine', () => {
     expect(state.folderState('dir-vide')).toBe('unchecked');
   });
 
-  it('unsyncFolder garde un dossier qui contient encore un fichier utilisateur non suivi', async () => {
+  it('unsyncFolder keeps a folder that still contains an untracked user file', async () => {
     const { vault, files, folders } = fakeVault();
     const index = new MirrorIndex(adapters()); await index.load();
     const state = new SelectiveSyncState(adapters()); await state.load();
@@ -412,14 +412,14 @@ describe('SyncEngine', () => {
     const eng = new SyncEngine(vault, index, hydrator, driveText('x'), state);
     const dirNode = node('dir', true, 'dir-id');
     await eng.syncFile(node('dir/synced.md', false, 'f1'));
-    files.add('dir/perso.md'); // fichier utilisateur jamais synchronisé par le plugin
+    files.add('dir/personal.md'); // user file never synchronized by the plugin
     await eng.unsyncFolder(dirNode);
-    expect(files.has('dir/synced.md')).toBe(false); // retiré (était synchronisé)
-    expect(files.has('dir/perso.md')).toBe(true);    // préservé (jamais suivi)
-    expect(folders.has('dir')).toBe(true);            // dossier gardé car pas vide
+    expect(files.has('dir/synced.md')).toBe(false); // removed (was synchronized)
+    expect(files.has('dir/personal.md')).toBe(true);    // preserved (never tracked)
+    expect(folders.has('dir')).toBe(true);            // folder kept because not empty
   });
 
-  it('applyFolderSync isole une erreur sur un fichier : les autres se synchronisent quand même', async () => {
+  it('applyFolderSync isolates an error on one file: the others still synchronize', async () => {
     const subtree = [
       { id: 'BAD', name: 'casse.md', mimeType: 'text/markdown', modifiedTime: 't' },
       { id: 'GOOD', name: 'ok.md', mimeType: 'text/markdown', modifiedTime: 't' },
@@ -429,7 +429,7 @@ describe('SyncEngine', () => {
     const state = new SelectiveSyncState(adapters()); await state.load();
     const drive = driveText('# contenu', subtree);
     vi.spyOn(drive, 'readText').mockImplementation(async (id: string) => {
-      if (id === 'BAD') throw new Error('boom réseau');
+      if (id === 'BAD') throw new Error('boom network');
       return '# contenu';
     });
     const hydrator = new Hydrator(vault, index, drive);
@@ -440,13 +440,13 @@ describe('SyncEngine', () => {
     expect(result.failed).toEqual(['dir/casse.md']);
     expect(files.has('dir/ok.md')).toBe(true);
     expect(state.fileState('dir/ok.md')).toBe('checked');
-    // le fichier en échec n est PAS marqué synchronisé
+    // the failed file is NOT marked as synchronized
     expect(state.fileState('dir/casse.md')).toBe('unchecked');
-    // le dossier reste partiel (pas "complet") puisque tout n a pas réussi
+    // the folder stays partial (not "complete") since not everything succeeded
     expect(state.folderState('dir')).toBe('partial');
   });
 
-  it('applyFolderSync sur le dossier du plugin lui-même est un no-op complet', async () => {
+  it('applyFolderSync on the plugin own folder is a complete no-op', async () => {
     const { vault, folders } = fakeVault();
     const index = new MirrorIndex(adapters()); await index.load();
     const state = new SelectiveSyncState(adapters()); await state.load();
@@ -458,7 +458,7 @@ describe('SyncEngine', () => {
     expect(state.folderState('.obsidian/plugins/google-drive-fod')).toBe('unchecked');
   });
 
-  it('syncFile sur un Google Doc crée une note-lien .md (jamais de contenu brut)', async () => {
+  it('syncFile on a Google Doc creates a .md link note (never raw content)', async () => {
     const { vault, files, written } = fakeVault();
     const index = new MirrorIndex(adapters()); await index.load();
     const state = new SelectiveSyncState(adapters()); await state.load();
@@ -469,7 +469,7 @@ describe('SyncEngine', () => {
       meta: { id: 'doc-id', name: 'Mon Rapport', mimeType: 'application/vnd.google-apps.document', modifiedTime: 't' },
     };
     await eng.syncFile(docNode);
-    // suffixe .md requis pour qu'Obsidian reconnaisse le fichier comme note éditable
+    // .md suffix required so that Obsidian recognizes the file as an editable note
     expect(files.has('Mon Rapport')).toBe(false);
     expect(files.has('Mon Rapport.md')).toBe(true);
     expect(state.fileState('Mon Rapport.md')).toBe('checked');
@@ -478,11 +478,11 @@ describe('SyncEngine', () => {
     expect(written['Mon Rapport.md']).toContain('https://docs.google.com/document/d/doc-id/edit');
   });
 
-  it('applyFolderSync inclut les Google Docs sous forme de notes-liens .md', async () => {
+  it('applyFolderSync includes Google Docs as .md link notes', async () => {
     const { vault, files, written } = fakeVault();
     const index = new MirrorIndex(adapters()); await index.load();
     const state = new SelectiveSyncState(adapters()); await state.load();
-    const subtree = [{ id: 'doc-id', name: 'Notes réunion', mimeType: 'application/vnd.google-apps.document', modifiedTime: 't' }];
+    const subtree = [{ id: 'doc-id', name: 'Meeting notes', mimeType: 'application/vnd.google-apps.document', modifiedTime: 't' }];
     const drive = driveText('# texte', subtree);
     const hydrator = new Hydrator(vault, index, drive);
     const eng = new SyncEngine(vault, index, hydrator, drive, state);
@@ -490,13 +490,13 @@ describe('SyncEngine', () => {
     const plan = await eng.planFolderSync(dirNode);
     const result = await eng.applyFolderSync(dirNode, plan);
     expect(result.failed).toEqual([]);
-    expect(files.has('dir/Notes réunion')).toBe(false);
-    expect(files.has('dir/Notes réunion.md')).toBe(true);
-    expect(state.fileState('dir/Notes réunion.md')).toBe('checked');
-    expect(written['dir/Notes réunion.md']).toContain('https://docs.google.com/document/d/doc-id/edit');
+    expect(files.has('dir/Meeting notes')).toBe(false);
+    expect(files.has('dir/Meeting notes.md')).toBe(true);
+    expect(state.fileState('dir/Meeting notes.md')).toBe('checked');
+    expect(written['dir/Meeting notes.md']).toContain('https://docs.google.com/document/d/doc-id/edit');
   });
 
-  it('unsyncFile sur un Google Doc synchronisé retire la note-lien .md', async () => {
+  it('unsyncFile on a synchronized Google Doc removes the .md link note', async () => {
     const { vault, files } = fakeVault();
     const index = new MirrorIndex(adapters()); await index.load();
     const state = new SelectiveSyncState(adapters()); await state.load();

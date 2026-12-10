@@ -15,42 +15,42 @@ function make(over: Partial<SyncSchedulerOptions> = {}) {
 }
 
 describe('SyncScheduler', () => {
-  it('tick(true) : balayage complet tout de suite, hors de son tour', async () => {
+  it('tick(true): full scan right away, out of its turn', async () => {
     const fullScan = vi.fn(async () => {});
     const { scheduler } = make({ fullScan, fullScanEvery: 12 });
-    await scheduler.tick(); // 1er tick : balayage de référence
-    await scheduler.tick(); // 2e : pas son tour
+    await scheduler.tick(); // 1st tick: reference scan
+    await scheduler.tick(); // 2nd: not its turn
     expect(fullScan).toHaveBeenCalledTimes(1);
     await scheduler.tick(true);
     expect(fullScan).toHaveBeenCalledTimes(2);
   });
 
-  it('hors-ligne : ne fait rien', async () => {
+  it('offline: does nothing', async () => {
     const { scheduler, pull, push } = make({ isOnline: () => false, getOpenPaths: () => ['a.md'] });
     await scheduler.tick();
     expect(push.flushPending).not.toHaveBeenCalled();
     expect(pull.refreshFile).not.toHaveBeenCalled();
   });
 
-  it('chaque tick renvoie le livret (local → Drive)', async () => {
+  it('every tick resends the outbox (local → Drive)', async () => {
     const { scheduler, push } = make();
     await scheduler.tick();
     expect(push.flushPending).toHaveBeenCalledTimes(1);
   });
 
-  it('ne rafraîchit QUE les notes ouvertes ET synchronisées', async () => {
-    const synced = new Set(['ouverte-sync.md', 'fermee-sync.md']);
+  it('refreshes ONLY the notes that are open AND synchronized', async () => {
+    const synced = new Set(['open-sync.md', 'closed-sync.md']);
     const { scheduler, pull } = make({
-      getOpenPaths: () => ['ouverte-sync.md', 'ouverte-nonsync.md'], // 2 ouvertes
+      getOpenPaths: () => ['open-sync.md', 'open-nonsync.md'], // 2 open
       isSynced: (p) => synced.has(p),
     });
     await scheduler.tick();
-    expect(pull.refreshFile).toHaveBeenCalledTimes(1); // seule ouverte-sync.md
-    expect(pull.refreshFile).toHaveBeenCalledWith('ouverte-sync.md');
-    // 'ouverte-nonsync.md' (ouverte mais pas synchronisée) et 'fermee-sync.md' (sync mais fermée) ignorées
+    expect(pull.refreshFile).toHaveBeenCalledTimes(1); // only open-sync.md
+    expect(pull.refreshFile).toHaveBeenCalledWith('open-sync.md');
+    // 'open-nonsync.md' (open but not synchronized) and 'closed-sync.md' (synced but closed) ignored
   });
 
-  it('deux ticks concurrents : le second est ignoré (pas de chevauchement)', async () => {
+  it('two concurrent ticks: the second is ignored (no overlap)', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
     const { scheduler, push } = make();
@@ -63,7 +63,7 @@ describe('SyncScheduler', () => {
     await t1;
   });
 
-  it('une erreur en plein tick est capturée (onError), ne casse pas la minuterie', async () => {
+  it('an error mid-tick is caught (onError), does not break the timer', async () => {
     const errors: unknown[] = [];
     const { scheduler, push } = make({ onError: (e) => errors.push(e) });
     (push.flushPending as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('offline mid-tick'));
@@ -71,7 +71,7 @@ describe('SyncScheduler', () => {
     expect(errors.length).toBe(1);
   });
 
-  it('tick forcé demandé pendant un tick en cours : fait juste après, pas perdu', async () => {
+  it('forced tick requested during a running tick: done right after, not lost', async () => {
     let release!: () => void;
     const flushPending = vi.fn()
       .mockImplementationOnce(() => new Promise<void>((r) => { release = r; }))
@@ -84,16 +84,16 @@ describe('SyncScheduler', () => {
     });
     const first = scheduler.tick();
     await Promise.resolve();
-    await scheduler.tick(true); // ignoré : un tick tourne
+    await scheduler.tick(true); // ignored: a tick is running
     release();
     await first;
     expect(fullScan).toHaveBeenCalledTimes(1);
-    await scheduler.tick(); // tick ordinaire suivant : porte le forçage en attente
+    await scheduler.tick(); // next ordinary tick: carries the pending force
     expect(fullScan).toHaveBeenCalledTimes(2);
     expect(pushDirty).toHaveBeenCalledTimes(2);
   });
 
-  it('une note ouverte en échec ne bloque ni les autres ni le balayage', async () => {
+  it('a failing open note blocks neither the others nor the scan', async () => {
     const fullScan = vi.fn(async () => {});
     const refreshFile = vi.fn()
       .mockImplementationOnce(async () => { throw new Error('Drive getRevision 404'); })

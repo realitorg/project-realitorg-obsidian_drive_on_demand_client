@@ -2,8 +2,8 @@ import { utf8ToBase64, base64ToUtf8 } from '../util/base64';
 import type { PersistAdapter } from './token-store';
 import type { AppCredentials } from './google-oauth';
 
-/** Obfuscation réversible du secret (base64 UTF-8) — même logique que le refresh token :
- *  évite le client_secret en clair au coup d'œil dans data.json. Ce n'est pas du chiffrement. */
+/** Reversible obfuscation of the secret (base64 UTF-8) — same logic as the refresh token:
+ *  avoids the client_secret being readable at a glance in data.json. This is not encryption. */
 function obfuscate(s: string): string {
   return utf8ToBase64(s);
 }
@@ -11,9 +11,9 @@ function deobfuscate(s: string): string {
   return base64ToUtf8(s);
 }
 
-/** Identifiants OAuth « BYO » (Bring Your Own) : le projet Google Cloud de l'utilisateur.
- *  Présents => le plugin s'authentifie directement chez Google, sans le broker Real-IT
- *  (pas de cap 100 users, pas d'audit CASA, pas d'expiration 7 jours). */
+/** OAuth "BYO" (Bring Your Own) credentials: the user's own Google Cloud project.
+ *  When present => the plugin authenticates directly with Google, without the Real-IT broker
+ *  (no 100-user cap, no CASA audit, no 7-day expiry). */
 export class ByoCredentialsStore {
   constructor(private adapter: PersistAdapter) {}
 

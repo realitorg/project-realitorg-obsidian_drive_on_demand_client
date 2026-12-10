@@ -21,7 +21,7 @@ export class PluginDataStore {
   }
 }
 
-/** Adaptateur PersistAdapter ciblant un sous-objet `key` du blob partagé. */
+/** PersistAdapter targeting a `key` sub-object of the shared blob. */
 export function keyedAdapter(store: PluginDataStore, key: string): PersistAdapter {
   return {
     async load() {

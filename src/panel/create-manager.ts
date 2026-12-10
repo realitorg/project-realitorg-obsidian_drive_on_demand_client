@@ -19,9 +19,9 @@ export interface CreateManagerOptions {
   vault: VaultOps;
   state: SelectiveSyncState;
   wasPluginCreated?: (path: string) => boolean;
-  /** Id drive de la racine de travail (« root » ou un dossier). */
+  /** Drive id of the working root ("root" or a folder). */
   rootId?: () => string;
-  /** Envoyer aussi ce qui est créé dans un dossier présent sur le drive mais pas suivi. */
+  /** Also upload what is created in a folder that exists on the drive but is not tracked. */
   autoUpload?: () => boolean;
 }
 
@@ -41,13 +41,13 @@ export class CreateManager {
   constructor(private opts: CreateManagerOptions) {}
 
   handleCreate(path: string, isFolder: boolean): Promise<CreateResult> {
-    // sérialise les créations pour éviter les courses (dossiers intermédiaires dupliqués)
+    // serializes creations to avoid races (duplicated intermediate folders)
     const run = this.queue.then(() => this.process(path, isFolder), () => this.process(path, isFolder));
     this.queue = run.catch(() => undefined);
     return run;
   }
 
-  /** Déplacement/renommage local (événement `rename` d'Obsidian). Sérialisé comme les créations. */
+  /** Local move/rename (Obsidian `rename` event). Serialized like creations. */
   handleRename(oldPath: string, newPath: string, isFolder: boolean): Promise<CreateResult> {
     const run = this.queue.then(
       () => this.processRename(oldPath, newPath, isFolder),
@@ -57,9 +57,9 @@ export class CreateManager {
     return run;
   }
 
-  /** Téléverse un fichier/dossier LOCAL (grisé dans le panneau) sous un dossier Drive
-   *  DÉJÀ connu (celui en cours d'exploration). Contrairement à handleCreate, ne dépend
-   *  pas d'un ancêtre déjà suivi : le parent Drive est fourni explicitement. */
+  /** Uploads a LOCAL file/folder (greyed out in the panel) under an ALREADY known
+   *  Drive folder (the one being explored). Unlike handleCreate, does not depend
+   *  on an already tracked ancestor: the Drive parent is provided explicitly. */
   uploadLocal(path: string, isFolder: boolean, parentDriveId: string): Promise<CreateResult> {
     const run = this.queue.then(
       () => this.createUnder(toNfc(path), isFolder, parentDriveId),
@@ -69,17 +69,17 @@ export class CreateManager {
     return run;
   }
 
-  /** Enfant Drive d'un dossier par nom (dédup ; évite les doublons de dossiers/fichiers).
-   *  Comparaison NFC : un nom Drive en NFD (upload macOS) doit matcher le nom local NFC,
-   *  sinon on recréerait un doublon au lieu de réutiliser l'existant. */
+  /** Drive child of a folder by name (dedup; avoids duplicate folders/files).
+   *  NFC comparison: a Drive name in NFD (macOS upload) must match the local NFC name,
+   *  otherwise a duplicate would be created instead of reusing the existing one. */
   private async childId(parentDriveId: string, name: string, wantFolder: boolean): Promise<string | undefined> {
     const kids = await this.opts.drive.children(parentDriveId);
     const target = toNfc(name);
     return kids.find((k) => toNfc(k.name) === target && isDriveFolder(k.mimeType) === wantFolder)?.id;
   }
 
-  /** driveId du dossier parent de `path` (crée les dossiers intermédiaires manquants),
-   *  ou null si `path` n'est sous aucune zone synchronisée. */
+  /** driveId of the parent folder of `path` (creates the missing intermediate folders),
+   *  or null if `path` is not under any synced zone. */
   private async resolveParentDriveId(path: string): Promise<string | null> {
     const parts = path.split('/');
     const ancestors: string[] = [];
@@ -90,8 +90,8 @@ export class CreateManager {
       const e = this.opts.index.get(ancestors[i]);
       if (e && e.isFolder && e.driveId) { baseIdx = i; parentDriveId = e.driveId; break; }
     }
-    if (baseIdx < 0) return this.existingDriveFolder(parts.slice(0, -1)); // aucun ancêtre suivi
-    // créer (ou réutiliser) les dossiers intermédiaires manquants, du plus haut au plus bas
+    if (baseIdx < 0) return this.existingDriveFolder(parts.slice(0, -1)); // no tracked ancestor
+    // create (or reuse) the missing intermediate folders, from top to bottom
     const missing = ancestors.slice(0, baseIdx).reverse();
     for (const folderPath of missing) {
       const fname = folderPath.split('/').pop() as string;
@@ -103,8 +103,8 @@ export class CreateManager {
     return parentDriveId;
   }
 
-  /** Dossier du drive correspondant à `segments` sous la racine de travail, s'il existe déjà
-   *  (jamais créé ici) ; null si l'envoi automatique est coupé ou si le dossier manque. */
+  /** Drive folder matching `segments` under the working root, if it already exists
+   *  (never created here); null if automatic upload is off or the folder is missing. */
   private async existingDriveFolder(segments: string[]): Promise<string | null> {
     if (!this.opts.rootId || !this.opts.autoUpload?.()) return null;
     let parent = this.opts.rootId();
@@ -116,8 +116,8 @@ export class CreateManager {
     return parent;
   }
 
-  /** Cesse de suivre `path` et tout son sous-arbre (retire de l'index et de l'état).
-   *  Le fichier reste sur Drive — on ne le supprime jamais côté distant. */
+  /** Stops tracking `path` and its whole subtree (removes from the index and the state).
+   *  The file stays on Drive — it is never deleted on the remote side. */
   private async untrack(path: string): Promise<void> {
     for (const p of this.opts.index.paths()) {
       if (p === path || p.startsWith(path + '/')) {
@@ -136,14 +136,14 @@ export class CreateManager {
     newPath = toNfc(newPath);
     const oldEntry = this.opts.index.get(oldPath);
     if (!oldEntry) {
-      // pas (encore) suivi → si newPath tombe sous une zone synchronisée, on le crée sur Drive
+      // not (yet) tracked → if newPath falls under a synced zone, create it on Drive
       return this.process(newPath, isFolder);
     }
-    // déjà suivi : déplacé/renommé
+    // already tracked: moved/renamed
     if (isIgnored(newPath)) { await this.untrack(oldPath); return 'skipped'; }
     const newParent = await this.resolveParentDriveId(newPath);
     if (newParent === null) {
-      await this.untrack(oldPath); // sorti de la zone synchronisée → on cesse de suivre
+      await this.untrack(oldPath); // moved out of the synced zone → stop tracking
       return 'skipped';
     }
     const newName = newPath.split('/').pop() as string;
@@ -156,14 +156,14 @@ export class CreateManager {
     if (this.opts.wasPluginCreated?.(path)) return 'skipped';
     if (isIgnored(path) || this.opts.index.get(path) || (!isFolder && isConflictCopy(path))) return 'skipped';
     const parentDriveId = await this.resolveParentDriveId(path);
-    if (parentDriveId === null) return 'skipped'; // hors zone synchronisée
+    if (parentDriveId === null) return 'skipped'; // outside the synced zone
     return this.createUnder(path, isFolder, parentDriveId);
   }
 
-  /** Crée `path` (fichier ou dossier) sur Drive sous `parentDriveId`. Pour un dossier,
-   *  crée aussi récursivement son contenu LOCAL (fichiers créés/déposés dedans). */
+  /** Creates `path` (file or folder) on Drive under `parentDriveId`. For a folder,
+   *  also recursively creates its LOCAL content (files created/dropped inside). */
   private async createUnder(path: string, isFolder: boolean, parentDriveId: string): Promise<CreateResult> {
-    // copie de conflit : reste sur cet appareil jusqu'à sa résolution
+    // conflict copy: stays on this device until resolved
     if (isIgnored(path) || (!isFolder && isConflictCopy(path))) return 'skipped';
     const name = path.split('/').pop() as string;
 
@@ -171,16 +171,16 @@ export class CreateManager {
       let id = await this.childId(parentDriveId, name, true);
       if (!id) id = (await this.opts.drive.createDriveFolder(parentDriveId, name)).id;
       await this.opts.index.set(path, FOLDER_ENTRY(id));
-      // téléverse le contenu local du dossier (récursif)
+      // uploads the folder's local content (recursive)
       for (const child of this.opts.vault.listChildren(path)) {
         await this.createUnder(`${path}/${child.name}`, child.isFolder, id);
       }
-      // marque le dossier « plein » → nouveaux fichiers dedans synchronisés automatiquement
+      // marks the folder "full" → new files inside are synced automatically
       await this.opts.state.setFolderFull(path, [], [], true);
       return 'created';
     }
 
-    // fichier : si un fichier du même nom existe déjà sur Drive → ne pas dupliquer/écraser
+    // file: if a file with the same name already exists on Drive → do not duplicate/overwrite
     if (await this.childId(parentDriveId, name, false)) return 'skipped';
     if (isTextName(name)) {
       const content = await this.opts.vault.readText(path);

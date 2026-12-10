@@ -46,7 +46,7 @@ function driveSpy() {
 const ENTRY = (over: Partial<MirrorEntry> = {}): MirrorEntry => ({ driveId: 'D', mimeType: 'text/markdown', isFolder: false, hydrated: true, pinned: true, ...over });
 
 describe('PushManager', () => {
-  it('révision distante changée mais contenu = base → envoi sans copie de conflit', async () => {
+  it('remote revision changed but content = base → push without conflict copy', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('n.md', ENTRY({ syncedHash: hashContent('base'), headRevisionId: 'r1' }));
     const state = new SelectiveSyncState(ad()); await state.load(); await state.setFileSynced('n.md', true);
@@ -60,7 +60,7 @@ describe('PushManager', () => {
     expect(calls).toEqual([{ id: 'D', content: 'nouveau' }]);
   });
 
-  it('flushDebounced : envoie tout de suite ce qui attend le délai, une seule fois', async () => {
+  it('flushDebounced: pushes right away what is waiting on the delay, only once', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('n.md', ENTRY({ syncedHash: hashContent('ancien') }));
     const state = new SelectiveSyncState(ad()); await state.load(); await state.setFileSynced('n.md', true);
@@ -73,7 +73,7 @@ describe('PushManager', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('push après debounce si contenu changé', async () => {
+  it('push after debounce if content changed', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('n.md', ENTRY({ syncedHash: hashContent('ancien') }));
     const state = new SelectiveSyncState(ad()); await state.load(); await state.setFileSynced('n.md', true);
@@ -85,7 +85,7 @@ describe('PushManager', () => {
     expect(index.get('n.md')?.syncedHash).toBe(hashContent('nouveau'));
   });
 
-  it('ne push PAS si contenu inchangé (écriture d hydratation)', async () => {
+  it('does NOT push if content unchanged (hydration write)', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('n.md', ENTRY({ syncedHash: hashContent('meme') }));
     const state = new SelectiveSyncState(ad()); await state.load(); await state.setFileSynced('n.md', true);
@@ -96,7 +96,7 @@ describe('PushManager', () => {
     expect(calls).toEqual([]);
   });
 
-  it('ne push PAS un fichier non synchronisé', async () => {
+  it('does NOT push a non-synced file', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     const state = new SelectiveSyncState(ad()); await state.load();
     const { drive, calls } = driveSpy();
@@ -106,7 +106,7 @@ describe('PushManager', () => {
     expect(calls).toEqual([]);
   });
 
-  it('surfacer une erreur de push via onError (pas de rejet non géré)', async () => {
+  it('surfaces a push error via onError (no unhandled rejection)', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('n.md', ENTRY({ syncedHash: hashContent('old') }));
     const state = new SelectiveSyncState(ad()); await state.load(); await state.setFileSynced('n.md', true);
@@ -120,7 +120,7 @@ describe('PushManager', () => {
     expect(errors[0].path).toBe('n.md');
   });
 
-  it('coalesce des modifies rapides en un seul push', async () => {
+  it('coalesces rapid modifications into a single push', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('n.md', ENTRY({ syncedHash: hashContent('v0') }));
     const state = new SelectiveSyncState(ad()); await state.load(); await state.setFileSynced('n.md', true);
@@ -137,7 +137,7 @@ describe('PushManager', () => {
     expect(calls[0].content).toBe('v2');
   });
 
-  it('au push, si la révision distante a changé → copie conflit + push local', async () => {
+  it('on push, if the remote revision changed → conflict copy + local push', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('n.md', ENTRY({ syncedHash: hashContent('base'), headRevisionId: 'r1' }));
     const state = new SelectiveSyncState(ad()); await state.load(); await state.setFileSynced('n.md', true);
@@ -150,7 +150,7 @@ describe('PushManager', () => {
       isEmptyFolder: () => false, rename: async () => {}, listChildren: () => [],
     };
     const { drive, calls } = driveSpy();
-    vi.spyOn(drive, 'getRevision').mockResolvedValue({ headRevisionId: 'r2' }); // distant a bougé
+    vi.spyOn(drive, 'getRevision').mockResolvedValue({ headRevisionId: 'r2' }); // remote moved
     vi.spyOn(drive, 'readText').mockResolvedValue('version distante');
     (drive.updateText as unknown as ReturnType<typeof vi.fn>).mockResolvedValue('r3');
     const conflicts: string[] = [];
@@ -158,30 +158,30 @@ describe('PushManager', () => {
 
     pm.onModify('n.md');
     await new Promise((r) => setTimeout(r, 10));
-    // copie conflit écrite avec le contenu distant
+    // conflict copy written with the remote content
     expect(conflictWrites).toContainEqual({ path: 'n (conflit L).md', content: 'version distante' });
     expect(conflicts).toEqual(['n (conflit L).md']);
-    // push local quand même
+    // local push anyway
     expect(calls).toEqual([{ id: 'D', content: 'edit local' }]);
-    // révision mise à jour
+    // revision updated
     expect(index.get('n.md')?.headRevisionId).toBe('r3');
   });
 
-  it('échec de push (hors-ligne) → inscrit au livret ; succès → retiré ; flushPending re-tente', async () => {
+  it('push failure (offline) → added to the outbox; success → removed; flushPending retries', async () => {
     const { OutboxStore } = await import('./outbox');
     const outbox = new OutboxStore(ad()); await outbox.load();
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('n.md', ENTRY({ syncedHash: hashContent('vieux') }));
     const state = new SelectiveSyncState(ad()); await state.load(); await state.setFileSynced('n.md', true);
 
-    // 1) hors-ligne : updateText échoue → inscrit au livret
+    // 1) offline: updateText fails → added to the outbox
     const { drive } = driveSpy();
     vi.spyOn(drive, 'updateText').mockRejectedValue(new Error('net::ERR_INTERNET_DISCONNECTED'));
     const pm = new PushManager({ vault: vaultReturning('nouveau'), drive, index, state, outbox, debounceMs: 0, onError: () => {} });
     await pm.flush('n.md').catch(() => {});
     expect(outbox.all()).toEqual(['n.md']);
 
-    // 2) retour en ligne : flushPending re-pousse avec succès → retiré du livret
+    // 2) back online: flushPending pushes again successfully → removed from the outbox
     (drive.updateText as unknown as ReturnType<typeof vi.fn>).mockReset();
     (drive.updateText as unknown as ReturnType<typeof vi.fn>).mockResolvedValue('r9');
     await pm.flushPending();
@@ -189,31 +189,31 @@ describe('PushManager', () => {
     expect(index.get('n.md')?.syncedHash).toBe(hashContent('nouveau'));
   });
 
-  it('flush ne pousse jamais un fichier binaire (jamais de lecture texte)', async () => {
+  it('flush never pushes a binary file (never a text read)', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('img.png', ENTRY({ mimeType: 'image/png', syncedHash: undefined }));
     const state = new SelectiveSyncState(ad()); await state.load(); await state.setFileSynced('img.png', true);
     const { drive } = driveSpy();
-    const vault = vaultReturning('devrait ne jamais être lu');
+    const vault = vaultReturning('should never be read');
     const readTextSpy = vi.spyOn(vault, 'readText');
     const pm = new PushManager({ vault, drive, index, state, debounceMs: 0 });
     await pm.flush('img.png');
     expect(readTextSpy).not.toHaveBeenCalled();
   });
 
-  it('flush ne pousse jamais une note-lien Google native', async () => {
+  it('flush never pushes a native Google link note', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('Doc.md', ENTRY({ mimeType: 'application/vnd.google-apps.document' }));
     const state = new SelectiveSyncState(ad()); await state.load(); await state.setFileSynced('Doc.md', true);
     const { drive } = driveSpy();
-    const vault = vaultReturning('devrait ne jamais être lu');
+    const vault = vaultReturning('should never be read');
     const readTextSpy = vi.spyOn(vault, 'readText');
     const pm = new PushManager({ vault, drive, index, state, debounceMs: 0 });
     await pm.flush('Doc.md');
     expect(readTextSpy).not.toHaveBeenCalled();
   });
 
-  it('pushDirty : envoie une modif locale sans événement, jamais un fichier non téléchargé ni inchangé', async () => {
+  it('pushDirty: pushes a local change without an event, never a non-downloaded or unchanged file', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('modifie.md', ENTRY({ driveId: 'M', syncedHash: hashContent('base') }));
     await index.set('inchange.md', ENTRY({ driveId: 'I', syncedHash: hashContent('nouveau') }));
@@ -227,7 +227,7 @@ describe('PushManager', () => {
     expect(index.get('modifie.md')?.syncedHash).toBe(hashContent('nouveau'));
   });
 
-  describe('binaires', () => {
+  describe('binaries', () => {
     const bin = (str: string) => new TextEncoder().encode(str).buffer;
     async function setupBin(localBytes: string, remote: { headRevisionId?: string; md5Checksum?: string }) {
       const index = new MirrorIndex(ad()); await index.load();
@@ -244,23 +244,23 @@ describe('PushManager', () => {
       return { pm, index, updateBinary, writes, conflicts };
     }
 
-    it('PDF modifié ici, drive inchangé : envoyé octet pour octet', async () => {
-      const t = await setupBin('annoté', { headRevisionId: 'r1', md5Checksum: md5(bin('base')) });
+    it('PDF modified here, drive unchanged: pushed byte for byte', async () => {
+      const t = await setupBin('annotated', { headRevisionId: 'r1', md5Checksum: md5(bin('base')) });
       await t.pm.flush('doc.pdf');
-      expect(t.updateBinary).toHaveBeenCalledWith('D', bin('annoté'), 'application/pdf');
+      expect(t.updateBinary).toHaveBeenCalledWith('D', bin('annotated'), 'application/pdf');
       expect(t.conflicts).toEqual([]);
-      expect(t.index.get('doc.pdf')?.md5Checksum).toBe(md5(bin('annoté')));
+      expect(t.index.get('doc.pdf')?.md5Checksum).toBe(md5(bin('annotated')));
       expect(t.index.get('doc.pdf')?.headRevisionId).toBe('r9');
     });
 
-    it('inchangé ici : rien n\'est envoyé', async () => {
+    it('unchanged here: nothing is pushed', async () => {
       const t = await setupBin('base', { headRevisionId: 'r1' });
       await t.pm.flush('doc.pdf');
       expect(t.updateBinary).not.toHaveBeenCalled();
     });
 
-    it('modifié des deux côtés : version du drive mise de côté, la locale envoyée', async () => {
-      const t = await setupBin('annoté', { headRevisionId: 'r2', md5Checksum: md5(bin('drive')) });
+    it('modified on both sides: drive version set aside, local one pushed', async () => {
+      const t = await setupBin('annotated', { headRevisionId: 'r2', md5Checksum: md5(bin('drive')) });
       await t.pm.flush('doc.pdf');
       expect(t.conflicts).toEqual(['doc (conflit L).pdf']);
       expect(t.writes).toEqual(['doc (conflit L).pdf']);

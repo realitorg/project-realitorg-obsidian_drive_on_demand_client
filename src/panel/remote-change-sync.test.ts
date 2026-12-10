@@ -48,7 +48,7 @@ async function setup(
 }
 
 describe('RemoteChangeSync', () => {
-  it('reconcileOrphans : disparu → .trash ; déplacé ailleurs → plus suivi, gardé ; toujours là → intact', async () => {
+  it('reconcileOrphans: gone → .trash; moved elsewhere → no longer tracked, kept; still there → intact', async () => {
     const { rcs, vault, index, onRemoteChanges } = await setup([], async (i, s) => {
       await i.set('dir', folderEntry('DIR'));
       for (const [p, id] of [['dir/gone.md', 'GONE1'], ['dir/moved.md', 'MOVED1'], ['dir/here.md', 'HERE1']]) {
@@ -64,7 +64,7 @@ describe('RemoteChangeSync', () => {
     expect(onRemoteChanges).toHaveBeenCalled();
   });
 
-  it('reconcileOrphans : modifs locales non envoyées → gardé, plus suivi', async () => {
+  it('reconcileOrphans: unpushed local changes → kept, no longer tracked', async () => {
     const { rcs, vault, index } = await setup([], async (i, s) => {
       await i.set('dir', folderEntry('DIR')); await i.set('dir/gone.md', fileEntry('GONE1')); await s.setFileSynced('dir/gone.md', true);
     }, 'CUR', { hasPendingPush: () => true });
@@ -73,7 +73,7 @@ describe('RemoteChangeSync', () => {
     expect(index.has('dir/gone.md')).toBe(false);
   });
 
-  it('changements Drive, même non suivis → le panneau est prévenu ; aucun changement → rien', async () => {
+  it('Drive changes, even untracked → the panel is notified; no change → nothing', async () => {
     const withChanges = await setup([{ fileId: 'INCONNU', removed: false, name: 'x.md', parents: ['AILLEURS'] }], async () => {});
     await withChanges.rcs.scan();
     expect(withChanges.onRemoteChanges).toHaveBeenCalledTimes(1);
@@ -82,7 +82,7 @@ describe('RemoteChangeSync', () => {
     expect(without.onRemoteChanges).not.toHaveBeenCalled();
   });
 
-  it('premier passage (sans jeton) : établit le point de référence, ne touche à rien', async () => {
+  it('first pass (no token): establishes the reference point, touches nothing', async () => {
     const index = new MirrorIndex(ad().a); await index.load();
     const state = new SelectiveSyncState(ad().a); await state.load();
     const vault = { rename: vi.fn(async () => {}), trashToVault: vi.fn(async () => {}) };
@@ -97,7 +97,7 @@ describe('RemoteChangeSync', () => {
     expect(raw.changesToken).toBe('START');
   });
 
-  it('renommage sur Drive (même dossier suivi) → renomme en local + réindexe + tire le contenu', async () => {
+  it('rename on Drive (same tracked folder) → renames locally + reindexes + pulls the content', async () => {
     const { rcs, index, state, vault, pull, raw } = await setup(
       [{ fileId: 'FILE', removed: false, name: 'nouveau.md', parents: ['DIR'] }],
       async (i, s) => { await i.set('dir', folderEntry('DIR')); await i.set('dir/ancien.md', fileEntry('FILE')); await s.setFileSynced('dir/ancien.md', true); },
@@ -111,7 +111,7 @@ describe('RemoteChangeSync', () => {
     expect(raw.changesToken).toBe('NEXT');
   });
 
-  it('renommage à la RACINE (parent = id racine réel) → utilise getRootFolderId', async () => {
+  it('rename at the ROOT (parent = real root id) → uses getRootFolderId', async () => {
     const { rcs, vault, index } = await setup(
       [{ fileId: 'FILE', removed: false, name: 'renommee.md', parents: ['REALROOT'] }],
       async (i, s) => { await i.set('note.md', fileEntry('FILE')); await s.setFileSynced('note.md', true); },
@@ -121,7 +121,7 @@ describe('RemoteChangeSync', () => {
     expect(index.get('renommee.md')?.driveId).toBe('FILE');
   });
 
-  it('contenu modifié (même nom/dossier) → pas de renommage, tire le contenu', async () => {
+  it('content modified (same name/folder) → no rename, pulls the content', async () => {
     const { rcs, vault, pull } = await setup(
       [{ fileId: 'FILE', removed: false, name: 'note.md', parents: ['DIR'] }],
       async (i, s) => { await i.set('dir', folderEntry('DIR')); await i.set('dir/note.md', fileEntry('FILE')); await s.setFileSynced('dir/note.md', true); },
@@ -131,7 +131,7 @@ describe('RemoteChangeSync', () => {
     expect(pull.refreshFile).toHaveBeenCalledWith('dir/note.md');
   });
 
-  it('suppression distante → .trash du vault, plus suivi, ni renommage ni tir', async () => {
+  it('remote deletion → vault .trash, no longer tracked, no rename nor pull', async () => {
     const { rcs, vault, pull, index, state } = await setup(
       [{ fileId: 'FILE', removed: true }],
       async (i, s) => { await i.set('dir/note.md', fileEntry('FILE')); await s.setFileSynced('dir/note.md', true); },
@@ -144,7 +144,7 @@ describe('RemoteChangeSync', () => {
     expect(state.isSynced('dir/note.md')).toBe(false);
   });
 
-  it('suppression distante d un fichier aux modifs locales non envoyées → gardé en local, plus suivi', async () => {
+  it('remote deletion of a file with unpushed local changes → kept locally, no longer tracked', async () => {
     const { rcs, vault, index } = await setup(
       [{ fileId: 'FILE', removed: true }],
       async (i, s) => { await i.set('dir/note.md', fileEntry('FILE')); await s.setFileSynced('dir/note.md', true); },
@@ -156,7 +156,7 @@ describe('RemoteChangeSync', () => {
     expect(index.get('dir/note.md')).toBeUndefined();
   });
 
-  it('dossier supprimé sur Drive avec son contenu → un seul envoi au .trash (le dossier)', async () => {
+  it('folder deleted on Drive with its content → a single send to .trash (the folder)', async () => {
     const { rcs, vault, index, state } = await setup(
       [{ fileId: 'DIR', removed: true }, { fileId: 'FILE', removed: true }],
       async (i, s) => {
@@ -171,7 +171,7 @@ describe('RemoteChangeSync', () => {
     expect(state.folderState('dir')).toBe('unchecked');
   });
 
-  it('plus de 10 suppressions distantes → rien en local sans confirmation', async () => {
+  it('more than 10 remote deletions → nothing locally without confirmation', async () => {
     const ids = Array.from({ length: 11 }, (_, k) => `F${k}`);
     const seed = async (i: MirrorIndex, s: SelectiveSyncState) => {
       for (const id of ids) { await i.set(`n${id}.md`, fileEntry(id)); await s.setFileSynced(`n${id}.md`, true); }
@@ -180,7 +180,7 @@ describe('RemoteChangeSync', () => {
     const refused = await setup(changes, seed, 'CUR', { confirmMassDelete: async () => false });
     await refused.rcs.scan();
     expect(refused.vault.trashToVault).not.toHaveBeenCalled();
-    expect(refused.index.paths()).toEqual([]); // plus suivis : fichiers locaux gardés, grisés
+    expect(refused.index.paths()).toEqual([]); // no longer tracked: local files kept, greyed out
     const noPrompt = await setup(changes, seed);
     await noPrompt.rcs.scan();
     expect(noPrompt.vault.trashToVault).not.toHaveBeenCalled();
@@ -189,10 +189,10 @@ describe('RemoteChangeSync', () => {
     expect(accepted.vault.trashToVault).toHaveBeenCalledTimes(11);
   });
 
-  it('changement d un fichier NON suivi dont le parent N EST PAS full-sync → ignoré (pas de download auto)', async () => {
+  it('change of an UNTRACKED file whose parent is NOT full-sync → ignored (no auto download)', async () => {
     const { rcs, vault, pull, resyncFullFolder } = await setup(
       [{ fileId: 'INCONNU', removed: false, name: 'x.md', parents: ['DIR'] }],
-      async (i) => { await i.set('dir', folderEntry('DIR')); }, // dossier indexé mais PAS marqué full
+      async (i) => { await i.set('dir', folderEntry('DIR')); }, // folder indexed but NOT marked full
     );
     await rcs.scan();
     expect(vault.rename).not.toHaveBeenCalled();
@@ -200,12 +200,12 @@ describe('RemoteChangeSync', () => {
     expect(resyncFullFolder).not.toHaveBeenCalled();
   });
 
-  it('NOUVEAU fichier dont le parent EST un dossier full-sync → re-sync du dossier parent', async () => {
+  it('NEW file whose parent IS a full-sync folder → re-sync of the parent folder', async () => {
     const { rcs, resyncFullFolder } = await setup(
       [{ fileId: 'NEW', removed: false, name: 'nouvelle.md', parents: ['DIR'] }],
       async (i, s) => {
         await i.set('dir', folderEntry('DIR'));
-        await s.setFolderFull('dir', [], [], true); // dossier synchronisé EN ENTIER
+        await s.setFolderFull('dir', [], [], true); // folder synced IN FULL
       },
     );
     await rcs.scan();
@@ -213,7 +213,7 @@ describe('RemoteChangeSync', () => {
     expect(resyncFullFolder).toHaveBeenCalledTimes(1);
   });
 
-  it('plusieurs nouveaux fichiers dans le MÊME dossier full → un seul re-sync (dédup)', async () => {
+  it('several new files in the SAME full folder → a single re-sync (dedup)', async () => {
     const { rcs, resyncFullFolder } = await setup(
       [
         { fileId: 'N1', removed: false, name: 'a.md', parents: ['DIR'] },
@@ -226,7 +226,7 @@ describe('RemoteChangeSync', () => {
     expect(resyncFullFolder).toHaveBeenCalledWith('dir');
   });
 
-  it('nouveau fichier à la RACINE full → re-sync racine (parent = id racine réel)', async () => {
+  it('new file at the full ROOT → root re-sync (parent = real root id)', async () => {
     const { rcs, resyncFullFolder } = await setup(
       [{ fileId: 'NEW', removed: false, name: 'note.md', parents: ['REALROOT'] }],
       async (i, s) => { await s.setFolderFull('', [], [], true); },
@@ -235,7 +235,7 @@ describe('RemoteChangeSync', () => {
     expect(resyncFullFolder).toHaveBeenCalledWith('');
   });
 
-  it('un changement qui échoue est sauté : les suivants passent et le jeton avance', async () => {
+  it('a failing change is skipped: the following ones go through and the token advances', async () => {
     const { rcs, pull, raw } = await setup(
       [{ fileId: 'A', removed: false, name: 'a.md', parents: ['REALROOT'] }, { fileId: 'B', removed: false, name: 'b.md', parents: ['REALROOT'] }],
       async (i, s) => {
@@ -251,7 +251,7 @@ describe('RemoteChangeSync', () => {
     expect(raw.changesToken).toBe('NEXT');
   });
 
-  it('plusieurs pages : jeton enregistré après chaque page, une page en échec ne perd pas les précédentes', async () => {
+  it('several pages: token saved after each page, a failing page does not lose the previous ones', async () => {
     const { rcs, pull, raw, drive } = await setup([], async (i, s) => {
       await i.set('a.md', fileEntry('A')); await s.setFileSynced('a.md', true);
     });
@@ -263,7 +263,7 @@ describe('RemoteChangeSync', () => {
     expect(raw.changesToken).toBe('P2');
   });
 
-  it('connexion perdue en pleine page : balayage interrompu, jeton non avancé (page refaite)', async () => {
+  it('connection lost mid-page: sweep interrupted, token not advanced (page redone)', async () => {
     const { rcs, pull, raw } = await setup(
       [{ fileId: 'A', removed: false, name: 'a.md', parents: ['REALROOT'] }],
       async (i, s) => { await i.set('a.md', fileEntry('A')); await s.setFileSynced('a.md', true); },
@@ -273,7 +273,7 @@ describe('RemoteChangeSync', () => {
     expect(raw.changesToken).toBe('CUR');
   });
 
-  it('repair : supprimé → .trash, renommé → remis en place, déplacé hors zone → plus suivi, échec → compté', async () => {
+  it('repair: deleted → .trash, renamed → put back in place, moved out of zone → no longer tracked, failure → counted', async () => {
     const { rcs, vault, index, drive } = await setup([], async (i, s) => {
       await i.set('dir', folderEntry('DIR'));
       for (const [p, id] of [['dir/gone.md', 'G'], ['dir/old.md', 'R'], ['dir/out.md', 'O'], ['dir/ok.md', 'K'], ['dir/err.md', 'E']]) {
@@ -299,7 +299,7 @@ describe('RemoteChangeSync', () => {
     expect(index.has('dir/ok.md')).toBe(true);
   });
 
-  it('repair : dossier renommé sur le drive → son contenu suit, sans renommage en double', async () => {
+  it('repair: folder renamed on the drive → its content follows, without a duplicate rename', async () => {
     const { rcs, vault, index, drive } = await setup([], async (i, s) => {
       await i.set('dir', folderEntry('DIR'));
       await i.set('dir/a.md', fileEntry('A')); await s.setFileSynced('dir/a.md', true);
@@ -312,7 +312,7 @@ describe('RemoteChangeSync', () => {
     expect(index.has('dossier/a.md')).toBe(true);
   });
 
-  it('note-lien Google Doc (Budget.md en local, Budget sur le drive) : ni scan ni repair ne la renomment', async () => {
+  it('Google Doc link note (Budget.md locally, Budget on the drive): neither scan nor repair renames it', async () => {
     const doc = (id: string): MirrorEntry => ({ driveId: id, mimeType: 'application/vnd.google-apps.document', isFolder: false, hydrated: true, pinned: true });
     const { rcs, vault, drive } = await setup(
       [{ fileId: 'DOC', removed: false, name: 'Budget', parents: ['DIR'] }],

@@ -9,8 +9,8 @@ interface Crumb {
   name: string;
 }
 
-/** Message d'erreur convivial pour la modale, selon la nature de l'échec :
- *  non connecté (auth) vs hors-ligne (réseau) vs erreur inattendue. `online` = navigator.onLine. */
+/** Friendly error message for the modal, depending on the nature of the failure:
+ *  not connected (auth) vs offline (network) vs unexpected error. `online` = navigator.onLine. */
 export function friendlyPickerError(err: unknown, online: boolean): string {
   const s = String(err);
   if (s.includes('NEED_INTERACTIVE_AUTH')) return t('picker.notConnected');
@@ -20,9 +20,9 @@ export function friendlyPickerError(err: unknown, online: boolean): string {
   return t('picker.error', { error: s });
 }
 
-/** Explorateur de dossiers en fenêtre modale : navigue le Drive (dossiers uniquement,
- *  chargement paresseux) et permet de choisir le dossier de travail. `onPick` reçoit le
- *  dossier choisi, ou `null` pour revenir à la racine réelle du Drive. */
+/** Folder explorer in a modal window: browses the Drive (folders only,
+ *  lazy loading) and lets the user choose the working folder. `onPick` receives the
+ *  chosen folder, or `null` to go back to the real Drive root. */
 export class FolderPickerModal extends Modal {
   private stack: Crumb[] = [{ id: 'root', name: t('picker.driveRoot') }];
   private listEl!: HTMLElement;
@@ -57,7 +57,7 @@ export class FolderPickerModal extends Modal {
 
   private choose(): void {
     const here = this.here;
-    // à la racine du Drive → pas de dossier de travail (null) ; sinon le dossier courant.
+    // at the Drive root → no working folder (null); otherwise the current folder.
     this.onPick(here.id === 'root' ? null : { id: here.id, name: here.name });
     this.close();
   }
@@ -105,7 +105,7 @@ export class FolderPickerModal extends Modal {
       row.createSpan({ text: f.name, cls: 'gdrive-fod-picker-name' });
       const chevron = row.createSpan({ cls: 'gdrive-fod-picker-chevron' });
       setIcon(chevron, 'chevron-right');
-      // taper une ligne = descendre dans le dossier (navigation)
+      // tapping a row = descend into the folder (navigation)
       row.onclick = () => {
         this.stack.push({ id: f.id, name: f.name });
         void this.renderLevel();

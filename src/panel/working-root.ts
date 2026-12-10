@@ -5,10 +5,10 @@ export interface WorkingRoot {
   name: string;
 }
 
-/** Dossier de travail : point de départ du panneau et racine effective du vault.
- *  `null` = racine réelle du Drive (défaut). Persisté sous la clé `workingRoot`.
- *  Quand un dossier de travail est défini, tout se fait relativement à lui : ses
- *  enfants apparaissent à la racine du vault (ex. « Projets/notes.md » → « notes.md »). */
+/** Working folder: starting point of the panel and effective root of the vault.
+ *  `null` = actual Drive root (default). Persisted under the `workingRoot` key.
+ *  When a working folder is set, everything is relative to it: its
+ *  children appear at the vault root (e.g. "Projects/notes.md" → "notes.md"). */
 export class WorkingRootStore {
   private current: WorkingRoot | null = null;
 
@@ -34,17 +34,17 @@ export class WorkingRootStore {
     await this.adapter.save({ ...d });
   }
 
-  /** Le dossier de travail, ou null si racine du Drive. */
+  /** The working folder, or null if Drive root. */
   get(): WorkingRoot | null {
     return this.current;
   }
 
-  /** Vrai si un sous-dossier de travail est défini (pas la racine du Drive). */
+  /** True if a working subfolder is set (not the Drive root). */
   isCustom(): boolean {
     return this.current !== null;
   }
 
-  /** Identifiant Drive à utiliser comme point de départ (id du dossier, ou « root »). */
+  /** Drive identifier to use as the starting point (folder id, or "root"). */
   rootId(): string {
     return this.current?.id ?? 'root';
   }

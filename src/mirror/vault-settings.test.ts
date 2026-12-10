@@ -2,12 +2,12 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { VaultSettingsSync, type VsDrive, type VsVault } from './vault-settings';
 import { setSyncVaultSettings, setConfigDir } from './tree-mirror';
 
-// Dans Obsidian, le plugin lit ce dossier dans Vault#configDir au chargement.
+// In Obsidian, the plugin reads this folder from Vault#configDir on load.
 setConfigDir('.obsidian');
 
 const FOLDER = 'application/vnd.google-apps.folder';
 
-/** Vault local en mémoire : chemin -> contenu (les dossiers ont la valeur null). */
+/** In-memory local vault: path -> content (folders have the value null). */
 function fakeVault(files: Record<string, string | null>): VsVault & { files: Record<string, string | null> } {
   return {
     files,
@@ -31,7 +31,7 @@ function fakeVault(files: Record<string, string | null>): VsVault & { files: Rec
   };
 }
 
-/** Drive en mémoire : id -> {name, mimeType, parent, content}. */
+/** In-memory Drive: id -> {name, mimeType, parent, content}. */
 function fakeDrive(seed: { id: string; name: string; parent: string; folder?: boolean; content?: string }[] = []) {
   const nodes = new Map(seed.map((n) => [n.id, { ...n }]));
   let seq = 0;
@@ -56,7 +56,7 @@ beforeEach(() => setSyncVaultSettings(false));
 afterEach(() => setSyncVaultSettings(false));
 
 describe('VaultSettingsSync.push (local → Drive)', () => {
-  it('crée .obsidian et ses fichiers quand rien n existe sur Drive', async () => {
+  it('creates .obsidian and its files when nothing exists on Drive', async () => {
     const vault = fakeVault({ '.obsidian': null, '.obsidian/app.json': '{"a":1}' });
     const { drive, nodes } = fakeDrive();
     const res = await new VaultSettingsSync(vault, drive).push('ROOT');
@@ -65,7 +65,7 @@ describe('VaultSettingsSync.push (local → Drive)', () => {
     expect([...nodes.values()].find((n) => n.name === 'app.json')?.content).toBe('{"a":1}');
   });
 
-  it('MET À JOUR un fichier déjà présent au lieu de le sauter (le bug à éviter)', async () => {
+  it('UPDATES an already present file instead of skipping it (the bug to avoid)', async () => {
     const vault = fakeVault({ '.obsidian': null, '.obsidian/app.json': 'NOUVEAU' });
     const { drive, nodes } = fakeDrive([
       { id: 'D', name: '.obsidian', parent: 'ROOT', folder: true },
@@ -75,11 +75,11 @@ describe('VaultSettingsSync.push (local → Drive)', () => {
     expect(res.updated).toBe(1);
     expect(res.created).toBe(0);
     expect(nodes.get('A')?.content).toBe('NOUVEAU');
-    // pas de doublon de dossier
+    // no duplicate folder
     expect([...nodes.values()].filter((n) => n.name === '.obsidian').length).toBe(1);
   });
 
-  it('n envoie JAMAIS les réglages de drive-on-demand ni workspace.json', async () => {
+  it('NEVER sends the drive-on-demand settings nor workspace.json', async () => {
     const vault = fakeVault({
       '.obsidian': null,
       '.obsidian/app.json': 'ok',
@@ -88,7 +88,7 @@ describe('VaultSettingsSync.push (local → Drive)', () => {
       '.obsidian/plugins/drive-on-demand': null,
       '.obsidian/plugins/drive-on-demand/data.json': 'TOKEN_SECRET',
       '.obsidian/plugins/dataview': null,
-      '.obsidian/plugins/dataview/data.json': 'reglages dataview',
+      '.obsidian/plugins/dataview/data.json': 'dataview settings',
     });
     const { drive, nodes } = fakeDrive();
     await new VaultSettingsSync(vault, drive).push('ROOT');
@@ -97,18 +97,18 @@ describe('VaultSettingsSync.push (local → Drive)', () => {
     expect(contents).not.toContain('TOKEN_SECRET');
     expect(names).not.toContain('workspace.json');
     expect(names).not.toContain('drive-on-demand');
-    expect(contents).toContain('reglages dataview'); // les autres plugins passent
+    expect(contents).toContain('dataview settings'); // other plugins go through
   });
 });
 
 describe('VaultSettingsSync.pull (Drive → local)', () => {
-  it('renvoie "absent" si aucun .obsidian sur Drive', async () => {
+  it('returns "absent" if there is no .obsidian on Drive', async () => {
     const vault = fakeVault({ '.obsidian': null });
     const { drive } = fakeDrive();
     expect(await new VaultSettingsSync(vault, drive).pull('ROOT')).toBe('absent');
   });
 
-  it('ÉCRASE le fichier local avec la version Drive', async () => {
+  it('OVERWRITES the local file with the Drive version', async () => {
     const vault = fakeVault({ '.obsidian': null, '.obsidian/app.json': 'LOCAL' });
     const { drive } = fakeDrive([
       { id: 'D', name: '.obsidian', parent: 'ROOT', folder: true },
@@ -119,7 +119,7 @@ describe('VaultSettingsSync.pull (Drive → local)', () => {
     expect(vault.files['.obsidian/app.json']).toBe('DISTANT');
   });
 
-  it('n écrase JAMAIS les réglages locaux de drive-on-demand', async () => {
+  it('NEVER overwrites the local drive-on-demand settings', async () => {
     const vault = fakeVault({ '.obsidian': null, '.obsidian/plugins/drive-on-demand/data.json': 'MON_TOKEN' });
     const { drive } = fakeDrive([
       { id: 'D', name: '.obsidian', parent: 'ROOT', folder: true },
@@ -131,18 +131,18 @@ describe('VaultSettingsSync.pull (Drive → local)', () => {
     expect(vault.files['.obsidian/plugins/drive-on-demand/data.json']).toBe('MON_TOKEN');
   });
 
-  it('restaure l état de l option après coup (pas de fuite du flag global)', async () => {
+  it('restores the option state afterwards (no leak of the global flag)', async () => {
     const vault = fakeVault({ '.obsidian': null });
     const { drive } = fakeDrive();
     await new VaultSettingsSync(vault, drive).pull('ROOT');
-    // hors opération, .obsidian doit rester ignoré
+    // outside the operation, .obsidian must stay ignored
     const { isIgnored } = await import('./tree-mirror');
     expect(isIgnored('.obsidian/app.json')).toBe(true);
   });
 });
 
-describe('pull — ne doit JAMAIS désactiver les plugins qui permettent la récupération', () => {
-  it('conserve BRAT et Drive on Demand même si absents de la version Drive', async () => {
+describe('pull — must NEVER disable the plugins that enable recovery', () => {
+  it('keeps BRAT and Drive on Demand even if absent from the Drive version', async () => {
     const vault = fakeVault({
       '.obsidian': null,
       '.obsidian/community-plugins.json': '["obsidian42-brat","drive-on-demand","dataview"]',
@@ -153,12 +153,12 @@ describe('pull — ne doit JAMAIS désactiver les plugins qui permettent la réc
     ]);
     await new VaultSettingsSync(vault, drive).pull('ROOT');
     const merged = JSON.parse(vault.files['.obsidian/community-plugins.json'] as string) as string[];
-    expect(merged).toContain('obsidian42-brat');   // sinon plus de mises à jour
-    expect(merged).toContain('drive-on-demand');   // sinon plus moyen de re-tirer
-    expect(merged).toContain('templater');         // les ajouts distants passent
+    expect(merged).toContain('obsidian42-brat');   // otherwise no more updates
+    expect(merged).toContain('drive-on-demand');   // otherwise no way to pull again
+    expect(merged).toContain('templater');         // remote additions go through
   });
 
-  it('JSON distant invalide → garde la liste locale intacte', async () => {
+  it('invalid remote JSON → keeps the local list intact', async () => {
     const vault = fakeVault({
       '.obsidian': null,
       '.obsidian/community-plugins.json': '["obsidian42-brat"]',
@@ -172,17 +172,17 @@ describe('pull — ne doit JAMAIS désactiver les plugins qui permettent la réc
   });
 });
 
-describe('progression et annulation', () => {
-  it('push rapporte une progression qui va jusqu au total', async () => {
+describe('progress and cancellation', () => {
+  it('push reports progress that goes up to the total', async () => {
     const vault = fakeVault({ '.obsidian': null, '.obsidian/a.json': '1', '.obsidian/b.json': '2' });
     const { drive } = fakeDrive();
     const seen: string[] = [];
     await new VaultSettingsSync(vault, drive).push('ROOT', (d, t) => seen.push(`${d}/${t}`));
-    expect(seen[0]).toBe('0/2');            // total connu AVANT de transférer
+    expect(seen[0]).toBe('0/2');            // total known BEFORE transferring
     expect(seen[seen.length - 1]).toBe('2/2');
   });
 
-  it('pull rapporte une progression qui va jusqu au total', async () => {
+  it('pull reports progress that goes up to the total', async () => {
     const vault = fakeVault({ '.obsidian': null });
     const { drive } = fakeDrive([
       { id: 'D', name: '.obsidian', parent: 'ROOT', folder: true },
@@ -195,7 +195,7 @@ describe('progression et annulation', () => {
     expect(seen[seen.length - 1]).toBe('2/2');
   });
 
-  it('annulation en cours : le transfert s arrête et les fichiers restants ne sont pas écrits', async () => {
+  it('cancellation in progress: the transfer stops and the remaining files are not written', async () => {
     const { CancelToken, isCancelledError } = await import('../util/cancel-token');
     const vault = fakeVault({ '.obsidian': null });
     const { drive } = fakeDrive([
@@ -208,7 +208,7 @@ describe('progression et annulation', () => {
       .pull('ROOT', (done) => { if (done === 1) token.cancel(); }, token)
       .catch((e: unknown) => e);
     expect(isCancelledError(err)).toBe(true);
-    expect(vault.files['.obsidian/a.json']).toBe('1');       // le premier est passé
-    expect(vault.files['.obsidian/b.json']).toBeUndefined(); // le second non
+    expect(vault.files['.obsidian/a.json']).toBe('1');       // the first one went through
+    expect(vault.files['.obsidian/b.json']).toBeUndefined(); // the second one did not
   });
 });

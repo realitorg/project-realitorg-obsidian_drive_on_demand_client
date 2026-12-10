@@ -8,18 +8,18 @@ export interface DriveAuthOptions {
   http: HttpFn;
   store: TokenStore;
   brokerBase: string;
-  /** Mode BYO : si des identifiants Google de l'utilisateur sont configurés, le refresh
-   *  se fait DIRECTEMENT chez Google (jamais via le broker). null/absent => broker Real-IT. */
+  /** BYO mode: if the user's Google credentials are configured, the refresh
+   *  happens DIRECTLY with Google (never via the broker). null/absent => Real-IT broker. */
   byoCredentials?: () => AppCredentials | null;
 }
 
-/** Fournit un access token Google valide. Le refresh (et donc le client_secret)
- *  est délégué au broker srv0 : le plugin n'échange jamais directement avec Google. */
+/** Provides a valid Google access token. The refresh (and therefore the client_secret)
+ *  is delegated to the srv0 broker: the plugin never exchanges directly with Google. */
 function refreshErrorCode(res: { json<T>(): T }): string | undefined {
   try {
     return res.json<{ error?: string }>().error;
   } catch {
-    return undefined; // page d'erreur HTML d'un proxy : pas une révocation
+    return undefined; // HTML error page from a proxy: not a revocation
   }
 }
 
@@ -37,21 +37,21 @@ export class ObsidianDriveAuth {
 
     const byo = this.opts.byoCredentials?.() ?? null;
 
-    // Mode BYO : appel direct à Google avec les identifiants de l'utilisateur.
+    // BYO mode: direct call to Google with the user's credentials.
     if (byo) {
       try {
         const r = await refreshAccessToken(this.opts.http, refresh, byo);
         this.cached = { value: r.accessToken, exp: Date.now() + r.expiresIn * 1000 };
         return r.accessToken;
       } catch (e) {
-        if (!String(e).includes('invalid_grant')) throw e; // panne passagère : on garde l'accès
+        if (!String(e).includes('invalid_grant')) throw e; // transient outage: keep the access
         await this.opts.store.clear();
         this.cached = null;
         throw new Error('NEED_INTERACTIVE_AUTH');
       }
     }
 
-    // Mode managé : le broker Real-IT détient le client_secret et fait le refresh.
+    // Managed mode: the Real-IT broker holds the client_secret and does the refresh.
     const res = await this.opts.http({
       url: `${this.opts.brokerBase}/refresh`,
       method: 'POST',
@@ -59,9 +59,9 @@ export class ObsidianDriveAuth {
       body: JSON.stringify({ refresh_token: refresh }),
     });
     if (res.status !== 200) {
-      // Seul un accès révoqué ou expiré chez Google (invalid_grant) oblige à se reconnecter.
-      // Une panne passagère (500, 502 pendant un redémarrage…) ne doit jamais déconnecter :
-      // l'appel est réessayé au prochain tick.
+      // Only access revoked or expired at Google (invalid_grant) forces a reconnection.
+      // A transient outage (500, 502 during a restart…) must never disconnect:
+      // the call is retried on the next tick.
       if (refreshErrorCode(res) === 'invalid_grant') {
         await this.opts.store.clear();
         this.cached = null;
@@ -79,12 +79,12 @@ export class ObsidianDriveAuth {
     this.cached = null;
   }
 
-  /** Un compte est-il connecté (refresh token présent) ? Utilisé par l'onglet de réglages. */
+  /** Is an account connected (refresh token present)? Used by the settings tab. */
   async isConnected(): Promise<boolean> {
     return (await this.opts.store.getRefresh()) !== null;
   }
 
-  /** Déconnecte le compte : oublie le refresh token et le cache d'access token. */
+  /** Disconnects the account: forgets the refresh token and the access token cache. */
   async disconnect(): Promise<void> {
     await this.opts.store.clear();
     this.cached = null;

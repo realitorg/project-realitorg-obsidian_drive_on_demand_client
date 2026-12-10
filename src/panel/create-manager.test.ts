@@ -19,7 +19,7 @@ function vaultObj(local = 'contenu') {
 const folderEntry = (driveId: string): MirrorEntry => ({ driveId, mimeType: 'application/vnd.google-apps.folder', isFolder: true, hydrated: true, pinned: true });
 
 describe('CreateManager.handleCreate', () => {
-  it('crée sur Drive un fichier créé sous un dossier synchronisé', async () => {
+  it('creates on Drive a file created under a synced folder', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('dir', folderEntry('DIR_DRIVE'));
     const state = new SelectiveSyncState(ad()); await state.load();
@@ -32,7 +32,7 @@ describe('CreateManager.handleCreate', () => {
     expect(state.fileState('dir/note.md')).toBe('checked');
   });
 
-  it('copie de conflit : reste sur cet appareil, jamais envoyée', async () => {
+  it('conflict copy: stays on this device, never uploaded', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('dir', folderEntry('DIR_DRIVE'));
     const state = new SelectiveSyncState(ad()); await state.load();
@@ -42,7 +42,7 @@ describe('CreateManager.handleCreate', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it('envoi automatique : note créée dans un dossier présent sur le drive mais pas suivi', async () => {
+  it('automatic upload: note created in a folder present on the drive but not tracked', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     const state = new SelectiveSyncState(ad()); await state.load();
     const drive = driveObj();
@@ -52,10 +52,10 @@ describe('CreateManager.handleCreate', () => {
     const cm = new CreateManager({ index, drive, vault: vaultObj('x'), state, rootId: () => 'root', autoUpload: () => true });
     expect(await cm.handleCreate('0 inbox/idée.md', false)).toBe('created');
     expect(createFileSpy).toHaveBeenCalledWith('INBOX', 'idée.md', 'x');
-    expect(await cm.handleCreate('absent/idée.md', false)).toBe('skipped'); // dossier absent du drive : jamais créé
+    expect(await cm.handleCreate('absent/idée.md', false)).toBe('skipped'); // folder absent from the drive: never created
   });
 
-  it('envoi automatique coupé : rien hors zone suivie', async () => {
+  it('automatic upload off: nothing outside the tracked zone', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     const state = new SelectiveSyncState(ad()); await state.load();
     const drive = driveObj(); const spy = vi.spyOn(drive, 'createFile');
@@ -64,7 +64,7 @@ describe('CreateManager.handleCreate', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it('skip un fichier hors zone synchronisée', async () => {
+  it('skips a file outside the synced zone', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     const state = new SelectiveSyncState(ad()); await state.load();
     const drive = driveObj(); const spy = vi.spyOn(drive, 'createFile');
@@ -73,7 +73,7 @@ describe('CreateManager.handleCreate', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it('skip ce que le plugin vient de créer (suppression)', async () => {
+  it('skips what the plugin just created (deletion)', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('dir', folderEntry('DIR_DRIVE'));
     const state = new SelectiveSyncState(ad()); await state.load();
@@ -83,7 +83,7 @@ describe('CreateManager.handleCreate', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it('crée les dossiers Drive intermédiaires manquants', async () => {
+  it('creates the missing intermediate Drive folders', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('dir', folderEntry('DIR_DRIVE'));
     const state = new SelectiveSyncState(ad()); await state.load();
@@ -91,14 +91,14 @@ describe('CreateManager.handleCreate', () => {
     const createDriveFolderSpy = vi.spyOn(drive, 'createDriveFolder').mockResolvedValue({ id: 'SUB_DRIVE' });
     const createFileSpy = vi.spyOn(drive, 'createFile').mockResolvedValue({ id: 'NEWFILE', headRevisionId: 'r1' });
     const cm = new CreateManager({ index, drive, vault: vaultObj('x'), state });
-    // 'dir/nuovo/note.md' : 'dir' est tracké, 'dir/nuovo' manquant
+    // 'dir/nuovo/note.md' : 'dir' is tracked, 'dir/nuovo' missing
     expect(await cm.handleCreate('dir/nuovo/note.md', false)).toBe('created');
     expect(createDriveFolderSpy).toHaveBeenCalledWith('DIR_DRIVE', 'nuovo');
     expect(createFileSpy).toHaveBeenCalledWith('SUB_DRIVE', 'note.md', 'x');
     expect(index.get('dir/nuovo')?.driveId).toBe('SUB_DRIVE');
   });
 
-  it('crée un DOSSIER sur Drive quand on crée un dossier sous une zone synchronisée', async () => {
+  it('creates a FOLDER on Drive when a folder is created under a synced zone', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('dir', folderEntry('DIR_DRIVE'));
     const state = new SelectiveSyncState(ad()); await state.load();
@@ -111,7 +111,7 @@ describe('CreateManager.handleCreate', () => {
     expect(index.get('dir/nouveau')?.isFolder).toBe(true);
   });
 
-  it('skip un chemin déjà indexé', async () => {
+  it('skips an already indexed path', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('dir', folderEntry('DIR_DRIVE'));
     await index.set('dir/note.md', { driveId: 'X', mimeType: 'text/markdown', isFolder: false, hydrated: true, pinned: true });
@@ -123,7 +123,7 @@ describe('CreateManager.handleCreate', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it('crée un fichier BINAIRE sur Drive quand on crée une image sous une zone synchronisée', async () => {
+  it('creates a BINARY file on Drive when an image is created under a synced zone', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('dir', folderEntry('DIR_DRIVE'));
     const state = new SelectiveSyncState(ad()); await state.load();
@@ -140,7 +140,7 @@ describe('CreateManager.handleCreate', () => {
     expect(state.fileState('dir/photo.png')).toBe('checked');
   });
 
-  it('réutilise un dossier Drive existant au lieu d en créer un doublon', async () => {
+  it('reuses an existing Drive folder instead of creating a duplicate', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('dir', folderEntry('DIR_DRIVE'));
     const state = new SelectiveSyncState(ad()); await state.load();
@@ -153,9 +153,9 @@ describe('CreateManager.handleCreate', () => {
     expect(index.get('dir/sub')?.driveId).toBe('EXISTING_SUB');
   });
 
-  // ── Déplacement / renommage (handleRename) ──
+  // ── Move / rename (handleRename) ──
 
-  it('déplace un fichier NON suivi dans une zone synchronisée → le crée sur Drive', async () => {
+  it('moves an UNTRACKED file into a synced zone → creates it on Drive', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('dir', folderEntry('DIR_DRIVE'));
     const state = new SelectiveSyncState(ad()); await state.load();
@@ -164,15 +164,15 @@ describe('CreateManager.handleCreate', () => {
     const createFileSpy = vi.spyOn(drive, 'createFile').mockResolvedValue({ id: 'NEW', headRevisionId: 'r1' });
     const move = vi.spyOn(drive, 'moveFile');
     const cm = new CreateManager({ index, drive, vault: vaultObj('# hi'), state });
-    // le fichier existait ailleurs (non suivi) puis est déplacé dans dir/
+    // the file existed elsewhere (untracked) then is moved into dir/
     expect(await cm.handleRename('ailleurs/note.md', 'dir/note.md', false)).toBe('created');
     expect(createFileSpy).toHaveBeenCalledWith('DIR_DRIVE', 'note.md', '# hi');
-    expect(move).not.toHaveBeenCalled(); // pas un déplacement Drive : c'est une création
+    expect(move).not.toHaveBeenCalled(); // not a Drive move: it is a creation
     expect(index.get('dir/note.md')?.driveId).toBe('NEW');
     expect(state.fileState('dir/note.md')).toBe('checked');
   });
 
-  it('déplace un fichier DÉJÀ suivi → moveFile sur Drive + réindexe les clés', async () => {
+  it('moves an ALREADY tracked file → moveFile on Drive + reindexes the keys', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('dir', folderEntry('DIR_DRIVE'));
     await index.set('dir2', folderEntry('DIR2_DRIVE'));
@@ -183,14 +183,14 @@ describe('CreateManager.handleCreate', () => {
     const cm = new CreateManager({ index, drive, vault: vaultObj(), state });
     expect(await cm.handleRename('dir/note.md', 'dir2/note.md', false)).toBe('created');
     expect(move).toHaveBeenCalledWith('FILE', { name: 'note.md', addParentId: 'DIR2_DRIVE' });
-    // clés déplacées
+    // keys moved
     expect(index.get('dir/note.md')).toBeUndefined();
     expect(index.get('dir2/note.md')?.driveId).toBe('FILE');
     expect(state.isSynced('dir/note.md')).toBe(false);
     expect(state.isSynced('dir2/note.md')).toBe(true);
   });
 
-  it('déplace un fichier suivi HORS de toute zone synchronisée → cesse de suivre (reste sur Drive)', async () => {
+  it('moves a tracked file OUT of any synced zone → stops tracking (stays on Drive)', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('dir', folderEntry('DIR_DRIVE'));
     await index.set('dir/note.md', { driveId: 'FILE', mimeType: 'text/markdown', isFolder: false, hydrated: true, pinned: true });
@@ -200,13 +200,13 @@ describe('CreateManager.handleCreate', () => {
     const cm = new CreateManager({ index, drive, vault: vaultObj(), state });
     expect(await cm.handleRename('dir/note.md', 'hors-zone/note.md', false)).toBe('skipped');
     expect(move).not.toHaveBeenCalled();
-    expect(index.get('dir/note.md')).toBeUndefined(); // plus suivi
+    expect(index.get('dir/note.md')).toBeUndefined(); // no longer tracked
     expect(state.isSynced('dir/note.md')).toBe(false);
   });
 
-  // ── Téléversement d'un fichier « local-only » (uploadLocal) ──
+  // ── Upload of a "local-only" file (uploadLocal) ──
 
-  it('uploadLocal pousse un fichier local sous un parent Drive fourni, sans ancêtre suivi', async () => {
+  it('uploadLocal pushes a local file under a provided Drive parent, with no tracked ancestor', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     const state = new SelectiveSyncState(ad()); await state.load();
     const drive = driveObj();
@@ -219,7 +219,7 @@ describe('CreateManager.handleCreate', () => {
     expect(state.fileState('note.md')).toBe('checked');
   });
 
-  it('NFC : uploadLocal réutilise un dossier Drive en NFD au lieu d en créer un doublon', async () => {
+  it('NFC: uploadLocal reuses an NFD Drive folder instead of creating a duplicate', async () => {
     const base = 'datées';
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('dir', folderEntry('DIR_DRIVE'));
@@ -229,11 +229,11 @@ describe('CreateManager.handleCreate', () => {
     const createSpy = vi.spyOn(drive, 'createDriveFolder');
     const cm = new CreateManager({ index, drive, vault: vaultObj(), state });
     expect(await cm.uploadLocal(`dir/${base.normalize('NFC')}`, true, 'DIR_DRIVE')).toBe('created');
-    expect(createSpy).not.toHaveBeenCalled(); // réutilise l'existant, pas de doublon
+    expect(createSpy).not.toHaveBeenCalled(); // reuses the existing one, no duplicate
     expect(index.get(`dir/${base}`)?.driveId).toBe('EXISTING');
   });
 
-  it('uploadLocal d un dossier téléverse récursivement son contenu local', async () => {
+  it('uploadLocal of a folder recursively uploads its local content', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     const state = new SelectiveSyncState(ad()); await state.load();
     const drive = driveObj();

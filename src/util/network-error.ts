@@ -1,7 +1,7 @@
-/** Vrai si l'erreur vient de la connexion (hors ligne, réseau coupé, délai dépassé) et non
- *  d'une réponse du drive ou d'une connexion à refaire. Les erreurs du client drive portent
- *  toujours leur code HTTP (« Drive <opération> <code> ») ; une requête qui n'a jamais abouti
- *  n'en a pas. */
+/** True if the error comes from the connection (offline, network cut, timed out) and not
+ *  from a drive response or a connection that must be redone. Drive client errors
+ *  always carry their HTTP code ("Drive <operation> <code>"); a request that never completed
+ *  has none. */
 export function isNetworkError(e: unknown): boolean {
   const s = String(e);
   if (s.includes('NEED_INTERACTIVE_AUTH')) return false;

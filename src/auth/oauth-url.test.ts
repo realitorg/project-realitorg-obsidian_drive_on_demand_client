@@ -10,11 +10,11 @@ describe('buildConsentUrl', () => {
   });
   const parsed = new URL(url);
 
-  it('cible le endpoint de consentement Google', () => {
+  it('targets the Google consent endpoint', () => {
     expect(parsed.origin + parsed.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
   });
 
-  it('inclut les paramètres requis pour un refresh token', () => {
+  it('includes the parameters required for a refresh token', () => {
     expect(parsed.searchParams.get('client_id')).toBe('cid.apps.googleusercontent.com');
     expect(parsed.searchParams.get('response_type')).toBe('code');
     expect(parsed.searchParams.get('access_type')).toBe('offline');
