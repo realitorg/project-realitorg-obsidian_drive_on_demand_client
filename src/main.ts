@@ -324,7 +324,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
       list: listConflicts,
       readText: (p) => vaultOps.readText(p),
       resolver,
-      repair: () => this.syncNow(),
+      repair: (onProgress) => this.syncNow(onProgress),
       openNote: (p) => void this.app.workspace.openLinkText(p, '', false),
     }).open();
     this.addCommand({ id: 'open-conflicts', name: t('command.openConflicts'), callback: () => openConflicts() });

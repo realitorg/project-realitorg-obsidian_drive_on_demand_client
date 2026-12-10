@@ -67,3 +67,30 @@ export class ConflictResolver {
     await this.opts.push(c.original);
   }
 }
+
+/** Tout résoudre d'un coup : par note, la copie la plus récente décide ; les plus
+ *  anciennes sont supprimées. Un conflit en échec est compté et sauté. */
+export async function resolveAll(
+  resolver: ConflictResolver,
+  pairs: ConflictPair[],
+  keep: 'local' | 'remote',
+): Promise<{ resolved: number; failed: number }> {
+  const byNote = new Map<string, ConflictPair[]>();
+  for (const c of pairs) byNote.set(c.original, [...(byNote.get(c.original) ?? []), c]);
+  let resolved = 0;
+  let failed = 0;
+  for (const copies of byNote.values()) {
+    copies.sort((a, b) => b.label.localeCompare(a.label)); // plus récente d'abord
+    for (const [i, c] of copies.entries()) {
+      try {
+        if (keep === 'remote' && i === 0) await resolver.keepRemote(c);
+        else await resolver.keepLocal(c);
+        resolved++;
+      } catch (e) {
+        console.error('[gdrive-fod] conflit non résolu', c.copy, e);
+        failed++;
+      }
+    }
+  }
+  return { resolved, failed };
+}

@@ -1,6 +1,7 @@
 import { errorText } from '../util/error-text';
 import { App, ButtonComponent, Modal, Notice, Setting, TextComponent } from 'obsidian';
-import type { ConflictPair, ConflictResolver } from './conflicts';
+import { resolveAll, type ConflictPair, type ConflictResolver } from './conflicts';
+import { confirmModal } from './confirm-modal';
 import { changedLineCount, diffLines } from '../util/line-diff';
 import { t } from '../i18n';
 
@@ -9,7 +10,7 @@ export interface ConflictsController {
   readText(path: string): Promise<string>;
   resolver: ConflictResolver;
   /** Réparation complète ; renvoie le résumé à afficher. */
-  repair(): Promise<string>;
+  repair(onProgress?: (done: number, total: number) => void): Promise<string>;
   openNote(path: string): void;
 }
 
@@ -43,40 +44,65 @@ export class ConflictsModal extends Modal {
     this.contentEl.empty();
   }
 
+  private repairStatus = '';
+  private repairing = false;
+
   private async render(): Promise<void> {
     const el = this.contentEl;
     el.empty();
-    new Setting(el)
-      .setName(t('settings.syncNowName'))
-      .setDesc(t('settings.syncNowDesc'))
-      .addButton((b) => b.setButtonText(t('settings.syncNow')).onClick(() => void this.runRepair(b)));
-
     const pairs = this.ctl.list();
+
     if (pairs.length === 0) {
       el.createEl('p', { cls: 'gdrive-fod-conflicts-empty', text: t('conflicts.empty') });
-      return;
+    } else {
+      const bulk = el.createDiv({ cls: 'gdrive-fod-conflict-actions' });
+      new ButtonComponent(bulk).setButtonText(t('conflicts.allLocal')).onClick(() => void this.runAll(pairs, 'local'));
+      new ButtonComponent(bulk).setButtonText(t('conflicts.allRemote')).onClick(() => void this.runAll(pairs, 'remote'));
+      const list = el.createDiv({ cls: 'gdrive-fod-conflicts-list' });
+      for (const c of pairs) {
+        const row = list.createDiv({ cls: 'gdrive-fod-conflict-row' });
+        row.setAttr('role', 'button');
+        row.createDiv({ cls: 'gdrive-fod-conflict-name', text: fileName(c.original) });
+        const meta = row.createDiv({ cls: 'gdrive-fod-conflict-meta', text: c.label.replace('_', ' ') });
+        row.onclick = () => new ConflictCompareModal(this.app, this.ctl, c, () => void this.render()).open();
+        void Promise.all([this.ctl.readText(c.original), this.ctl.readText(c.copy)])
+          .then(([a, b]) => meta.setText(`${c.label.replace('_', ' ')} · ${t('conflicts.lines', { count: changedLineCount(diffLines(a, b)) })}`))
+          .catch(() => undefined);
+      }
     }
-    const list = el.createDiv({ cls: 'gdrive-fod-conflicts-list' });
-    for (const c of pairs) {
-      const row = list.createDiv({ cls: 'gdrive-fod-conflict-row' });
-      row.setAttr('role', 'button');
-      row.createDiv({ cls: 'gdrive-fod-conflict-name', text: fileName(c.original) });
-      const meta = row.createDiv({ cls: 'gdrive-fod-conflict-meta', text: c.label.replace('_', ' ') });
-      row.onclick = () => new ConflictCompareModal(this.app, this.ctl, c, () => void this.render()).open();
-      void Promise.all([this.ctl.readText(c.original), this.ctl.readText(c.copy)])
-        .then(([a, b]) => meta.setText(`${c.label.replace('_', ' ')} · ${t('conflicts.lines', { count: changedLineCount(diffLines(a, b)) })}`))
-        .catch(() => undefined);
-    }
+
+    // Réparation : distincte des conflits (elle ne les tranche pas), résultat affiché ici.
+    const repair = el.createDiv({ cls: 'gdrive-fod-repair' });
+    new Setting(repair)
+      .setName(t('settings.syncNowName'))
+      .setDesc(t('conflicts.repairDesc'))
+      .addButton((b) => b.setButtonText(this.repairing ? t('conflicts.repairing') : t('settings.syncNow'))
+        .setDisabled(this.repairing)
+        .onClick(() => void this.runRepair()));
+    if (this.repairStatus) repair.createEl('p', { cls: 'gdrive-fod-repair-status', text: this.repairStatus });
   }
 
-  private async runRepair(b: ButtonComponent): Promise<void> {
-    b.setDisabled(true).setButtonText(t('conflicts.repairing'));
+  private async runAll(pairs: ConflictPair[], keep: 'local' | 'remote'): Promise<void> {
+    const msg = t(keep === 'local' ? 'conflicts.allLocalConfirm' : 'conflicts.allRemoteConfirm', { count: pairs.length });
+    if (!(await confirmModal(this.app, msg, t(keep === 'local' ? 'conflicts.allLocal' : 'conflicts.allRemote')))) return;
+    const r = await resolveAll(this.ctl.resolver, pairs, keep);
+    if (r.failed > 0) new Notice(t('conflicts.allFailed', { count: r.failed }));
+    await this.render();
+  }
+
+  private async runRepair(): Promise<void> {
+    this.repairing = true;
+    this.repairStatus = t('conflicts.repairing');
+    await this.render();
+    const statusEl = this.contentEl.querySelector('.gdrive-fod-repair-status');
     try {
-      new Notice(await this.ctl.repair(), 10000);
+      this.repairStatus = await this.ctl.repair((done, total) => {
+        statusEl?.setText(`${t('conflicts.repairing')} ${done} / ${total}`);
+      });
     } catch (e) {
-      new Notice(t('conflicts.error', { error: errorText(e) }));
+      this.repairStatus = t('conflicts.error', { error: errorText(e) });
     } finally {
-      b.setDisabled(false).setButtonText(t('settings.syncNow'));
+      this.repairing = false;
       await this.render();
     }
   }

@@ -190,6 +190,12 @@ const FR: Dict = {
   'conflicts.mergeSeparator': "%% Version du drive ({label}) : garde ce qui compte, puis supprime ce bloc %%",
   'conflicts.error': "Erreur : {error}",
   'conflicts.badge': "{count} conflit(s) à résoudre",
+  'conflicts.repairDesc': "Ne tranche pas les conflits : envoie les modifications locales, corrige noms et emplacements, met à la corbeille ce qui a disparu du drive, met à jour les contenus et télécharge les nouveautés.",
+  'conflicts.allLocal': "Tout garder : cet appareil",
+  'conflicts.allRemote': "Tout garder : le drive",
+  'conflicts.allLocalConfirm': "Garder la version de cet appareil pour les {count} conflit(s) ? Les copies du drive seront supprimées.",
+  'conflicts.allRemoteConfirm': "Garder la version du drive pour les {count} conflit(s) ? Pour chaque note, la copie la plus récente remplace la note ; les autres copies sont supprimées.",
+  'conflicts.allFailed': "{count} conflit(s) non résolu(s), réessaie un par un.",
   'command.openConflicts': "Résoudre les conflits",
 };
 
@@ -336,6 +342,12 @@ const EN: Dict = {
   'conflicts.mergeSeparator': "%% Drive version ({label}): keep what matters, then delete this block %%",
   'conflicts.error': "Error: {error}",
   'conflicts.badge': "{count} conflict(s) to resolve",
+  'conflicts.repairDesc': "Does not settle conflicts: sends local edits, fixes names and locations, trashes what disappeared from the drive, updates contents and downloads new files.",
+  'conflicts.allLocal': "Keep all: this device",
+  'conflicts.allRemote': "Keep all: the drive",
+  'conflicts.allLocalConfirm': "Keep this device's version for the {count} conflict(s)? The drive copies will be deleted.",
+  'conflicts.allRemoteConfirm': "Keep the drive version for the {count} conflict(s)? For each note, the most recent copy replaces it; the other copies are deleted.",
+  'conflicts.allFailed': "{count} conflict(s) not resolved, try them one by one.",
   'command.openConflicts': "Resolve conflicts",
 };
 

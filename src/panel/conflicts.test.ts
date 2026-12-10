@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { findConflicts, ConflictResolver, type ConflictPair } from './conflicts';
+import { findConflicts, ConflictResolver, resolveAll, type ConflictPair } from './conflicts';
 
 function fakeVault(files: Record<string, string>) {
   const trashed: string[] = [];
@@ -54,5 +54,22 @@ describe('ConflictResolver', () => {
     await v.resolver.merge(C, '--- drive ---');
     expect(v.files).toEqual({ 'n.md': 'local\n\n--- drive ---\n\ndrive' });
     expect(v.trashed).toEqual([C.copy]);
+  });
+});
+
+describe('resolveAll', () => {
+  const old: ConflictPair = { original: 'n.md', copy: 'n (conflit 2026-01-01_00-00-00).md', label: '2026-01-01_00-00-00' };
+  const recent: ConflictPair = { original: 'n.md', copy: 'n (conflit 2026-02-01_00-00-00).md', label: '2026-02-01_00-00-00' };
+
+  it('garder le drive : la copie la plus récente gagne, les autres sont supprimées', async () => {
+    const v = fakeVault({ 'n.md': 'local', [old.copy]: 'ancien', [recent.copy]: 'récent' });
+    expect(await resolveAll(v.resolver, [old, recent], 'remote')).toEqual({ resolved: 2, failed: 0 });
+    expect(v.files).toEqual({ 'n.md': 'récent' });
+  });
+
+  it('garder cet appareil : toutes les copies supprimées, note intacte', async () => {
+    const v = fakeVault({ 'n.md': 'local', [old.copy]: 'ancien', [recent.copy]: 'récent' });
+    await resolveAll(v.resolver, [old, recent], 'local');
+    expect(v.files).toEqual({ 'n.md': 'local' });
   });
 });

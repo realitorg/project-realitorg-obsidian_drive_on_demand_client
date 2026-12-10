@@ -374,3 +374,30 @@
 .gdrive-fod-diff-line.is-same { color: var(--text-muted); }
 .gdrive-fod-conflict-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .gdrive-fod-conflict-actions button { flex: 1 1 45%; }
+
+/* Conflits : plein écran (surtout sur téléphone) */
+.modal.gdrive-fod-conflicts-modal,
+.modal.gdrive-fod-conflict-compare {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: max(var(--size-4-4, 16px), env(safe-area-inset-top));
+  padding-bottom: max(var(--size-4-4, 16px), env(safe-area-inset-bottom));
+}
+.modal.gdrive-fod-conflicts-modal .modal-content,
+.modal.gdrive-fod-conflict-compare .modal-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.gdrive-fod-conflict-compare .gdrive-fod-diff { flex: 1 1 auto; max-height: none; min-height: 0; }
+.gdrive-fod-conflicts-modal .gdrive-fod-conflicts-list { flex: 1 1 auto; overflow: auto; }
+.gdrive-fod-repair { margin-top: 16px; border-top: 1px solid var(--background-modifier-border); }
+.gdrive-fod-repair-status { color: var(--text-muted); font-size: var(--font-ui-smaller); margin: 0; }
