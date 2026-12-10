@@ -63,6 +63,11 @@ export class PushManager {
     await Promise.all(paths.map((p) => this.flush(p).catch((e) => this.opts.onError?.(p, e))));
   }
 
+  /** Nombre de fichiers modifiés ici pas encore envoyés. */
+  pendingCount(): number {
+    return new Set([...this.timers.keys(), ...(this.opts.outbox?.all() ?? [])]).size;
+  }
+
   /** Modifications locales pas encore envoyées (délai en cours ou livret). */
   hasPending(path: string): boolean {
     return this.timers.has(path) || (this.opts.outbox?.has(path) ?? false);

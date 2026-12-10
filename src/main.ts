@@ -37,6 +37,7 @@ import { DriveOnDemandSettingTab } from './settings-tab';
 import { t } from './i18n';
 import { ConflictResolver, findConflicts } from './panel/conflicts';
 import { ConflictsModal } from './panel/conflicts-modal';
+import { SyncStatusStore } from './panel/sync-status';
 
 const BROKER = 'https://obsidian-drive-on-demand-server.real-it.org';
 const CLIENT_ID = '509417959184-8l37q9bk12kp7t5kbj8s0ar516dr8unb.apps.googleusercontent.com'; // public (pas le secret)
@@ -180,8 +181,24 @@ export default class GoogleDriveFodPlugin extends Plugin {
         statusEl.setAttr('aria-label', t('conflicts.badge', { count: conflictCount }));
       }
     };
-    const setSyncing = (v: boolean) => { syncing = v; renderStatus(); };
-    const setOnline = (v: boolean) => { online = v; renderStatus(); };
+    const statusStore = new SyncStatusStore();
+    let pendingCount = (): number => 0;
+    const setSyncing = (v: boolean) => {
+      syncing = v;
+      renderStatus();
+      statusStore.update({ busy: v, pending: pendingCount() });
+    };
+    const setOnline = (v: boolean) => {
+      online = v;
+      renderStatus();
+      if (statusStore.get().online !== v) statusStore.update({ online: v });
+    };
+    statusStore.update({ online });
+    // Échec de synchronisation : affiché dans le bandeau du panneau, pas en notification volante.
+    const reportFailure = (err: unknown) => {
+      if (String(err).includes('NEED_INTERACTIVE_AUTH')) statusStore.update({ authNeeded: true });
+      else if (!isNetworkError(err)) statusStore.update({ error: errorText(err) });
+    };
     renderStatus();
     // synchronisation en cours → laissée prioritaire (spinner) ; sinon on/offline
     const setStatus = (kind: 'busy' | 'ok' | 'error') => setSyncing(kind === 'busy');
@@ -206,11 +223,18 @@ export default class GoogleDriveFodPlugin extends Plugin {
       index: this.index,
       state: syncState,
       outbox,
-      onError: (path, err) => { setStatus('error'); new Notice(t('main.pushError', { path, error: String(err) })); },
+      onError: (path, err) => {
+        setStatus('error');
+        reportFailure(String(err).includes('NEED_INTERACTIVE_AUTH') ? err : new Error(`${path.split('/').pop() ?? path} : ${errorText(err)}`));
+      },
       onConflict: conflictNotice,
       onStatus: setStatus,
     });
-    this.registerEvent(this.app.vault.on('modify', (file) => push.onModify(toNfc(file.path))));
+    pendingCount = () => push.pendingCount();
+    this.registerEvent(this.app.vault.on('modify', (file) => {
+      push.onModify(toNfc(file.path));
+      statusStore.update({ pending: push.pendingCount() });
+    }));
     this.register(() => push.dispose());
 
     const pull = new PullManager({
@@ -278,6 +302,10 @@ export default class GoogleDriveFodPlugin extends Plugin {
       fullScan: () => remoteSync.scan(),
       fullScanEvery: 12, // ~60 s
       onError: (e) => console.error('[gdrive-fod] tick de synchronisation', e),
+      onTick: (err) => {
+        if (err === undefined) statusStore.update({ lastSyncAt: Date.now(), error: undefined, authNeeded: false, pending: push.pendingCount() });
+        else reportFailure(err);
+      },
     });
     this.register(() => scheduler.dispose());
     // au retour en ligne : rattrapage immédiat (en plus de setOnline dans le bloc statut)
@@ -299,10 +327,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
     const updateConflicts = () => {
       conflictCount = listConflicts().length;
       renderStatus();
-      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
-        const v = leaf.view;
-        if (v instanceof DriveTreeView) v.setConflicts(conflictCount, () => openConflicts());
-      }
+      statusStore.update({ conflicts: conflictCount });
     };
     const scheduleConflicts = () => {
       window.clearTimeout(conflictTimer);
@@ -371,6 +396,8 @@ export default class GoogleDriveFodPlugin extends Plugin {
     const create = new CreateManager({
       index: this.index, drive: this.drive, vault: vaultOps, state: syncState,
       wasPluginCreated: (p) => pluginCreated.delete(p),
+      rootId: () => workingRoot.rootId(),
+      autoUpload: () => this.isAutoUpload(),
     });
     this.app.workspace.onLayoutReady(() => {
       this.registerEvent(
@@ -391,7 +418,24 @@ export default class GoogleDriveFodPlugin extends Plugin {
       isTracked: (p: string) => this.index.has(p),
       reconcile: (paths: string[]) => remoteSync.reconcileOrphans(paths),
     };
-    this.registerView(VIEW_TYPE, (leaf) => new DriveTreeView(leaf, model, syncState, engine, this.drive, workingRoot, create, orphans));
+    const panelStatus = {
+      store: statusStore,
+      openConflicts: () => openConflicts(),
+      repair: () => {
+        void this.syncNow()
+          .then((msg) => new Notice(msg, 10000))
+          .catch((e) => reportFailure(e));
+      },
+      reconnect: () => this.startAuth(),
+      retry: () => {
+        statusStore.update({ error: undefined });
+        void scheduler.tick(true);
+      },
+      openFile: async (path: string) => {
+        await this.app.workspace.openLinkText(path, '', false);
+      },
+    };
+    this.registerView(VIEW_TYPE, (leaf) => new DriveTreeView(leaf, model, syncState, engine, this.drive, workingRoot, create, orphans, panelStatus));
     this.addRibbonIcon('cloud', t('ribbon.googleDrive'), () => void this.activateDriveView());
     this.addCommand({
       id: 'move-panel-to-right-sidebar',
@@ -647,6 +691,18 @@ export default class GoogleDriveFodPlugin extends Plugin {
   /** Ouvre le panneau explorateur Drive. */
   openPanel(): Promise<void> {
     return this.activateDriveView();
+  }
+
+  /** Envoi automatique des fichiers créés dans un dossier présent sur le drive (activé par défaut). */
+  isAutoUpload(): boolean {
+    const prefs = this.data.get().prefs as { autoUpload?: boolean } | undefined;
+    return prefs?.autoUpload !== false;
+  }
+
+  async setAutoUpload(on: boolean): Promise<void> {
+    const blob = this.data.get();
+    blob.prefs = { ...(blob.prefs as object | undefined), autoUpload: on };
+    await this.data.persist();
   }
 
   /** Réparation complète de la synchronisation ; renvoie le résumé à afficher. */

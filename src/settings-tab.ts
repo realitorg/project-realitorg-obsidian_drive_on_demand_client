@@ -194,6 +194,14 @@ export class DriveOnDemandSettingTab extends PluginSettingTab {
           }),
       },
       {
+        nom: t('settings.autoUploadName'),
+        desc: t('settings.autoUploadDesc'),
+        visible: () => this.connecte,
+        construire: (setting) => {
+          setting.addToggle((tg) => tg.setValue(this.plugin.isAutoUpload()).onChange((v) => void this.plugin.setAutoUpload(v)));
+        },
+      },
+      {
         nom: t('settings.workingRootName'),
         visible: () => this.connecte,
         construire: (setting) => {

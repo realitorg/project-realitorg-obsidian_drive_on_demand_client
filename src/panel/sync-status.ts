@@ -1,0 +1,62 @@
+import { t } from '../i18n';
+
+/** État de synchronisation montré dans le panneau : sur mobile, Obsidian n'a pas de barre
+ *  d'état, le panneau est le seul endroit où le voir. */
+export interface SyncStatusSnapshot {
+  online: boolean;
+  busy: boolean;
+  /** Fichiers modifiés ici pas encore envoyés. */
+  pending: number;
+  lastSyncAt?: number;
+  /** Accès au compte perdu : il faut se reconnecter. */
+  authNeeded: boolean;
+  /** Dernier échec de synchronisation, effacé au prochain succès. */
+  error?: string;
+  conflicts: number;
+}
+
+export class SyncStatusStore {
+  private s: SyncStatusSnapshot = { online: true, busy: false, pending: 0, authNeeded: false, conflicts: 0 };
+  private subs = new Set<() => void>();
+
+  get(): SyncStatusSnapshot {
+    return this.s;
+  }
+
+  update(patch: Partial<SyncStatusSnapshot>): void {
+    this.s = { ...this.s, ...patch };
+    for (const cb of this.subs) cb();
+  }
+
+  subscribe(cb: () => void): () => void {
+    this.subs.add(cb);
+    return () => this.subs.delete(cb);
+  }
+}
+
+export type StatusTone = 'ok' | 'busy' | 'warn' | 'error';
+export interface StatusLine {
+  tone: StatusTone;
+  text: string;
+  action?: 'reconnect' | 'retry';
+}
+
+export function ago(ms: number): string {
+  const min = Math.floor(ms / 60_000);
+  if (min < 1) return t('band.justNow');
+  if (min < 60) return t('band.minutesAgo', { count: min });
+  return t('band.hoursAgo', { count: Math.floor(min / 60) });
+}
+
+/** Une ligne, la plus importante d'abord : ce qui bloque, puis ce qui attend, puis « à jour ». */
+export function statusLine(s: SyncStatusSnapshot, now: number): StatusLine {
+  if (s.authNeeded) return { tone: 'error', text: t('band.reconnect'), action: 'reconnect' };
+  if (!s.online) {
+    return { tone: 'warn', text: s.pending > 0 ? t('band.offlinePending', { count: s.pending }) : t('band.offline') };
+  }
+  if (s.error) return { tone: 'error', text: t('band.error', { error: s.error }), action: 'retry' };
+  if (s.busy) return { tone: 'busy', text: t('band.syncing') };
+  if (s.pending > 0) return { tone: 'busy', text: t('band.pending', { count: s.pending }) };
+  if (s.lastSyncAt !== undefined) return { tone: 'ok', text: t('band.upToDateAgo', { ago: ago(now - s.lastSyncAt) }) };
+  return { tone: 'ok', text: t('band.upToDate') };
+}

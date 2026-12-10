@@ -19,6 +19,10 @@ export interface CreateManagerOptions {
   vault: VaultOps;
   state: SelectiveSyncState;
   wasPluginCreated?: (path: string) => boolean;
+  /** Id drive de la racine de travail (« root » ou un dossier). */
+  rootId?: () => string;
+  /** Envoyer aussi ce qui est créé dans un dossier présent sur le drive mais pas suivi. */
+  autoUpload?: () => boolean;
 }
 
 const FOLDER_ENTRY = (driveId: string): MirrorEntry => ({
@@ -86,7 +90,7 @@ export class CreateManager {
       const e = this.opts.index.get(ancestors[i]);
       if (e && e.isFolder && e.driveId) { baseIdx = i; parentDriveId = e.driveId; break; }
     }
-    if (baseIdx < 0) return null; // hors zone synchronisée
+    if (baseIdx < 0) return this.existingDriveFolder(parts.slice(0, -1)); // aucun ancêtre suivi
     // créer (ou réutiliser) les dossiers intermédiaires manquants, du plus haut au plus bas
     const missing = ancestors.slice(0, baseIdx).reverse();
     for (const folderPath of missing) {
@@ -97,6 +101,19 @@ export class CreateManager {
       parentDriveId = id;
     }
     return parentDriveId;
+  }
+
+  /** Dossier du drive correspondant à `segments` sous la racine de travail, s'il existe déjà
+   *  (jamais créé ici) ; null si l'envoi automatique est coupé ou si le dossier manque. */
+  private async existingDriveFolder(segments: string[]): Promise<string | null> {
+    if (!this.opts.rootId || !this.opts.autoUpload?.()) return null;
+    let parent = this.opts.rootId();
+    for (const name of segments) {
+      const id = await this.childId(parent, name, true);
+      if (!id) return null;
+      parent = id;
+    }
+    return parent;
   }
 
   /** Cesse de suivre `path` et tout son sous-arbre (retire de l'index et de l'état).

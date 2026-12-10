@@ -1,6 +1,17 @@
 import { errorText } from '../util/error-text';
 // src/panel/tree-view.ts
 import { ItemView, WorkspaceLeaf, Notice, setIcon } from 'obsidian';
+import { statusLine, type SyncStatusStore } from './sync-status';
+
+/** Ce que le panneau montre et déclenche autour de la synchronisation (fourni par le plugin). */
+export interface PanelStatusSource {
+  store: SyncStatusStore;
+  openConflicts(): void;
+  repair(): void;
+  reconnect(): void;
+  retry(): void;
+  openFile(path: string): Promise<void>;
+}
 import { DriveTreeModel, type TreeNode } from './tree-model';
 import type { SelectiveSyncState } from './selective-sync-state';
 import type { CreateManager } from './create-manager';
@@ -56,31 +67,44 @@ export class DriveTreeView extends ItemView {
     /** Éléments encore suivis mais disparus du drive (supprimés avant que le plugin ne
      *  répercute les suppressions, ou pendant qu'il était arrêté). */
     private orphans?: { isTracked(path: string): boolean; reconcile(paths: string[]): Promise<void> },
+    private statusSource?: PanelStatusSource,
   ) {
     super(leaf);
   }
 
-  private conflictsEl?: HTMLElement;
-  private conflictCount = 0;
-  private openConflicts?: () => void;
+  private bandEl?: HTMLElement;
 
-  /** Entrée « conflits » du header, visible seulement s'il y en a. */
-  setConflicts(count: number, open: () => void): void {
-    this.conflictCount = count;
-    this.openConflicts = open;
-    this.renderConflicts();
+  /** Bandeau d'état en tête du panneau : sur mobile, seul endroit où voir la synchronisation. */
+  private renderBand(): void {
+    const el = this.bandEl;
+    const src = this.statusSource;
+    if (!el || !src) return;
+    const snap = src.store.get();
+    const line = statusLine(snap, Date.now());
+    el.empty();
+    el.className = `gdrive-fod-band is-${line.tone}`;
+    const icon = el.createSpan({ cls: 'gdrive-fod-band-icon' });
+    setIcon(icon, line.tone === 'ok' ? 'check-circle-2' : line.tone === 'busy' ? 'refresh-cw' : line.tone === 'warn' ? 'cloud-off' : 'alert-triangle');
+    el.createSpan({ cls: 'gdrive-fod-band-text', text: line.text });
+    const actions = el.createDiv({ cls: 'gdrive-fod-band-actions' });
+    const chip = (label: string, cls: string, onClick: () => void, iconName?: string) => {
+      const b = actions.createEl('button', { cls: `gdrive-fod-chip ${cls}` });
+      if (iconName) setIcon(b.createSpan(), iconName);
+      b.createSpan({ text: label });
+      b.onclick = (e) => { e.stopPropagation(); onClick(); };
+    };
+    if (line.action === 'reconnect') chip(t('band.reconnectButton'), 'mod-cta', () => src.reconnect());
+    if (line.action === 'retry') chip(t('band.retry'), '', () => src.retry());
+    if (snap.conflicts > 0) chip(t('band.conflicts', { count: snap.conflicts }), 'is-warning', () => src.openConflicts(), 'git-merge');
+    chip(t('band.repair'), 'is-quiet', () => src.repair(), 'wrench');
   }
 
-  private renderConflicts(): void {
-    const el = this.conflictsEl;
-    if (!el) return;
-    el.empty();
-    el.toggleClass('is-hidden', this.conflictCount === 0);
-    if (this.conflictCount === 0) return;
-    setIcon(el.createSpan(), 'git-merge');
-    el.createSpan({ text: String(this.conflictCount) });
-    el.setAttr('aria-label', t('conflicts.badge', { count: this.conflictCount }));
-    el.onclick = () => this.openConflicts?.();
+  /** Toucher un fichier l'ouvre ; s'il n'est que sur le drive, il est d'abord téléchargé. */
+  private async openFile(node: TreeNode): Promise<void> {
+    if (!this.statusSource) return;
+    const path = node.localOnly ? node.path : this.effectivePath(node);
+    if (!node.localOnly && !this.state.isSynced(path)) await this.runSync(node, true);
+    if (node.localOnly || this.state.isSynced(path)) await this.statusSource.openFile(path);
   }
 
   getViewType(): string {
@@ -97,6 +121,10 @@ export class DriveTreeView extends ItemView {
     // Quand Internet revient, on rafraîchit les données du panneau (l'ÉTAT de connexion,
     // lui, n'est affiché QUE dans la status bar). registerDomEvent est nettoyé auto.
     this.registerDomEvent(window, 'online', () => void this.revalidate());
+    if (this.statusSource) {
+      this.register(this.statusSource.store.subscribe(() => this.renderBand()));
+      this.registerInterval(window.setInterval(() => this.renderBand(), 30_000)); // « il y a N min »
+    }
     // Le panneau ne doit JAMAIS rester blanc silencieusement : toute erreur d'ouverture
     // est rendue visible à l'écran (message + stack), pas seulement dans la console.
     try {
@@ -114,6 +142,8 @@ export class DriveTreeView extends ItemView {
     // header (icône rafraîchir / dossier) venait à échouer. Le panneau ne peut plus être blanc.
     this.panelTitleEl = header.createSpan({ cls: 'gdrive-fod-title is-clickable' });
     this.updateTitle();
+    this.bandEl = root.createDiv({ cls: 'gdrive-fod-band' });
+    this.renderBand();
     this.treeEl = root.createDiv({ cls: 'gdrive-fod-tree' });
     // Décoration isolée : icônes du header = un « plus », jamais un point de blocage.
     try {
@@ -127,9 +157,6 @@ export class DriveTreeView extends ItemView {
     } catch (e) {
       console.error('[gdrive-fod] décoration du header échouée (non bloquant)', e);
     }
-    this.conflictsEl = header.createSpan({ cls: 'gdrive-fod-conflicts-entry' });
-    this.conflictsEl.setAttr('role', 'button');
-    this.renderConflicts();
     void this.loadAccountEmail();
     await this.render();          // affichage instantané (cache si disponible)
     void this.revalidate();       // en arrière-plan : rafraîchit la racine si en ligne
@@ -488,6 +515,7 @@ export class DriveTreeView extends ItemView {
       };
     }
     this.bindDetails(row, node);
+    if (!node.isFolder) row.onclick = () => void this.openFile(node);
 
     if (node.isFolder) {
       row.onclick = () => {
@@ -519,7 +547,19 @@ export class DriveTreeView extends ItemView {
     const icon = row.createSpan({ cls: 'gdrive-fod-icon' });
     setIcon(icon, node.isFolder ? (this.model.isExpanded(node.path) ? 'chevron-down' : 'chevron-right') : 'file');
     row.createSpan({ cls: 'gdrive-fod-name', text: ' ' + node.name });
+    // Envoi en un toucher, sans passer par les détails (seulement si le parent est sur le drive).
+    if (parentDriveId && !this.syncingAncestor(node.path)) {
+      const up = row.createSpan({ cls: 'gdrive-fod-badge gdrive-fod-upload-btn' });
+      setIcon(up, 'upload');
+      up.setAttr('role', 'button');
+      up.setAttr('aria-label', t('panel.uploadButton'));
+      up.onclick = (e) => {
+        e.stopPropagation();
+        void this.upload(node);
+      };
+    }
     this.bindDetails(row, node);
+    if (!node.isFolder) row.onclick = () => void this.openFile(node);
 
     if (node.isFolder) {
       row.onclick = () => {

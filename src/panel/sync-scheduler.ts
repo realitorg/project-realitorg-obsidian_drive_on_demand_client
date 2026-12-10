@@ -22,6 +22,8 @@ export interface SyncSchedulerOptions {
   fullScan?: () => Promise<void>;
   fullScanEvery?: number;
   onError?: (err: unknown) => void;
+  /** Fin d'un tick : réussi (`err` absent) ou en échec. */
+  onTick?: (err?: unknown) => void;
 }
 
 /** Synchronisation périodique CIBLÉE :
@@ -46,6 +48,7 @@ export class SyncScheduler {
     this.running = true;
     const force = this.forcePending;
     this.forcePending = false;
+    let failure: unknown;
     try {
       this.ticks++;
       await this.opts.push.flushPending(); // local → Drive (rattrapage hors-ligne)
@@ -54,6 +57,7 @@ export class SyncScheduler {
         try {
           await this.opts.pull.refreshFile(path);
         } catch (e) {
+          failure = e;
           this.opts.onError?.(e); // une note en échec ne bloque ni les autres ni le balayage
         }
       }
@@ -65,9 +69,11 @@ export class SyncScheduler {
         await this.opts.fullScan();
       }
     } catch (e) {
+      failure = e;
       this.opts.onError?.(e); // ex. bascule hors-ligne en plein tick — le tick suivant réessaie
     } finally {
       this.running = false;
+      this.opts.onTick?.(failure);
     }
   }
 

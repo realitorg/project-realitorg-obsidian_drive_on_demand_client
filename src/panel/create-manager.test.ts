@@ -42,6 +42,28 @@ describe('CreateManager.handleCreate', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
+  it('envoi automatique : note créée dans un dossier présent sur le drive mais pas suivi', async () => {
+    const index = new MirrorIndex(ad()); await index.load();
+    const state = new SelectiveSyncState(ad()); await state.load();
+    const drive = driveObj();
+    vi.spyOn(drive, 'children').mockImplementation(async (id: string) =>
+      (id === 'root' ? [{ id: 'INBOX', name: '0 inbox', mimeType: 'application/vnd.google-apps.folder', modifiedTime: '' }] : []));
+    const createFileSpy = vi.spyOn(drive, 'createFile').mockResolvedValue({ id: 'N', headRevisionId: 'r1' });
+    const cm = new CreateManager({ index, drive, vault: vaultObj('x'), state, rootId: () => 'root', autoUpload: () => true });
+    expect(await cm.handleCreate('0 inbox/idée.md', false)).toBe('created');
+    expect(createFileSpy).toHaveBeenCalledWith('INBOX', 'idée.md', 'x');
+    expect(await cm.handleCreate('absent/idée.md', false)).toBe('skipped'); // dossier absent du drive : jamais créé
+  });
+
+  it('envoi automatique coupé : rien hors zone suivie', async () => {
+    const index = new MirrorIndex(ad()); await index.load();
+    const state = new SelectiveSyncState(ad()); await state.load();
+    const drive = driveObj(); const spy = vi.spyOn(drive, 'createFile');
+    const cm = new CreateManager({ index, drive, vault: vaultObj(), state, rootId: () => 'root', autoUpload: () => false });
+    expect(await cm.handleCreate('note.md', false)).toBe('skipped');
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it('skip un fichier hors zone synchronisée', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     const state = new SelectiveSyncState(ad()); await state.load();
