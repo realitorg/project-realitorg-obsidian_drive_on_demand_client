@@ -60,6 +60,6 @@ npm test
 
 ## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE) © Real-IT (Loïc Bertrand). Free to use, study and modify for any noncommercial purpose; commercial use of the code is not permitted. Versions up to 1.10.1 were released under MIT.
+[GNU AGPL-3.0](LICENSE) © Real-IT (Loïc Bertrand). You may use, study and modify the code; any redistributed or derived version must be published under the same license, with its source. Versions up to 1.10.1 were released under MIT.
 
 Support: this repository's issue tracker · <https://real-it.org/drive-on-demand>

@@ -4,7 +4,7 @@
   "private": true,
   "description": "Browse, sync and edit your Google Drive files on demand, with selective offline and automatic two-way sync. Works on mobile.",
   "author": "Real-IT (Loïc Bertrand)",
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "build": "node esbuild.config.mjs production",
