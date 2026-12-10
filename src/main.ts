@@ -312,7 +312,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
     this.registerDomEvent(window, 'online', () => void scheduler.tick());
     // Mobile : l'app est suspendue en arrière-plan, rien ne tourne. Au départ, on envoie
     // tout de suite ce qui attend ; au retour, on rattrape tout sans attendre le cycle.
-    this.registerDomEvent(document, 'visibilitychange', () => {
+    this.registerDomEvent(activeDocument, 'visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         void push.flushDebounced().then(() => push.flushPending()).catch((e) => console.error('[gdrive-fod] envoi au départ', e));
       } else {
