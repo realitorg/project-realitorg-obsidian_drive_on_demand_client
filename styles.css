@@ -2,12 +2,12 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  /* left = 6px pour aligner l'icône ↻ sur la colonne des cases à cocher du tree
-     (.gdrive-fod-tree a padding-left:6px, et les lignes profondeur 0 ont paddingLeft:0). */
+  /* left = 6px aligns the ↻ icon with the tree's checkbox column
+     (.gdrive-fod-tree has padding-left:6px, and depth-0 rows have paddingLeft:0). */
   padding: 8px 6px 4px;
 }
 .gdrive-fod-title {
-  flex: 1 1 auto; /* prend l'espace → pousse le témoin + bouton dossier à droite */
+  flex: 1 1 auto; /* takes the space, pushing the status mark and folder button right */
   min-width: 0;
   font-weight: 600;
   font-size: var(--font-ui-small);
@@ -46,7 +46,7 @@
   color: var(--text-normal);
 }
 
-/* Modale explorateur de dossiers */
+/* Folder picker modal */
 .gdrive-fod-picker-crumbs {
   font-size: var(--font-ui-smaller);
   color: var(--text-muted);
@@ -134,7 +134,7 @@
 }
 .gdrive-fod-check[data-state="checked"] { border-color: var(--interactive-accent); color: var(--interactive-accent); }
 .gdrive-fod-check .svg-icon { display: block; width: 10px; height: 10px; stroke-width: 3; }
-/* Fichier présent en local mais pas sur Drive : ligne grisée, case « téléverser » (↑) */
+/* File on this device but not on Drive: dimmed row, upload (↑) control */
 .gdrive-fod-row.gdrive-fod-local .gdrive-fod-icon,
 .gdrive-fod-row.gdrive-fod-local > span:last-child {
   color: var(--text-muted);
@@ -173,7 +173,7 @@
   display: inline-flex;
   animation: gdrive-fod-spin 0.7s linear infinite;
 }
-/* Status bar : icône colorée selon l'état de synchronisation */
+/* Status bar: icon colored by sync state */
 .gdrive-fod-status {
   display: inline-flex;
   align-items: center;
@@ -190,12 +190,12 @@
 
 @keyframes gdrive-fod-spin { to { transform: rotate(360deg); } }
 
-/* Barre « modifications non enregistrées » (façon Discord), collée en bas de l'onglet
-   de réglages. Theme-aware (variables Obsidian) et confinée au conteneur (pas document.body). */
+/* "Unsaved changes" bar (Discord style), pinned to the bottom of the settings tab.
+   Theme-aware (Obsidian variables) and confined to the container (not document.body). */
 .dod-save-bar {
   position: sticky;
   bottom: 0;
-  display: flex; /* la ligne n'est rendue que s'il y a des modifications */
+  display: flex; /* the row is rendered only when there are changes */
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -207,7 +207,7 @@
   box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.15);
 }
 
-/* Pourcentage de progression, à côté du spinner d'une sync de dossier */
+/* Progress percentage next to a folder sync spinner */
 .gdrive-fod-progress {
   flex: 0 0 auto;
   font-size: var(--font-ui-smaller);
@@ -215,12 +215,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Champ en pleine largeur dans les réglages (URI de redirection BYO). */
+/* Full-width field in settings (BYO redirect URI). */
 .gdrive-fod-input-full {
   width: 100%;
 }
 
-/* Ligne : pas de menu natif ni de sélection de texte à l'appui long (iOS) */
+/* Row: no native menu or text selection on long press (iOS) */
 .gdrive-fod-row {
   -webkit-touch-callout: none;
   user-select: none;
@@ -231,7 +231,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Icône d'état à droite : partiel, en cours (annuler), échec */
+/* Status icon on the right: partial, in progress (cancel), failed */
 .gdrive-fod-badge {
   display: inline-flex;
   flex: 0 0 auto;
@@ -246,7 +246,7 @@
 .gdrive-fod-badge.is-error { color: var(--text-error); }
 .gdrive-fod-badge .svg-icon { width: 14px; height: 14px; }
 
-/* Modale de détails */
+/* Details modal */
 .gdrive-fod-details-modal .modal-title {
   display: flex;
   align-items: center;
@@ -308,7 +308,7 @@
 }
 .gdrive-fod-details-title-status .gdrive-fod-dot { width: 14px; height: 14px; }
 
-/* Témoin d'état (fichiers et dossiers) : petit, en contour, non cliquable */
+/* Status mark (files and folders): small, outlined, not clickable */
 .gdrive-fod-dot {
   flex: 0 0 auto;
   width: 11px; height: 11px;
@@ -326,7 +326,7 @@
 .gdrive-fod-dot[data-state="local"] circle { stroke-dasharray: 2.4 1.9; }
 .gdrive-fod-check.gdrive-fod-upload { line-height: 1; }
 
-/* Conflits */
+/* Conflicts */
 .gdrive-fod-status.is-clickable { cursor: pointer; }
 .gdrive-fod-status-count {
   margin-left: 2px;
@@ -362,11 +362,10 @@
 .gdrive-fod-conflict-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .gdrive-fod-conflict-actions button { flex: 1 1 45%; }
 
-/* Conflits : plein écran (surtout sur téléphone) */
+/* Conflicts: full screen (mostly for phones) */
 .modal.gdrive-fod-conflicts-modal,
 .modal.gdrive-fod-conflict-compare {
   width: 100vw;
-  height: 100vh;
   height: 100dvh;
   max-width: none;
   max-height: none;
@@ -389,7 +388,7 @@
 .gdrive-fod-repair { margin-top: 16px; border-top: 1px solid var(--background-modifier-border); }
 .gdrive-fod-repair-status { color: var(--text-muted); font-size: var(--font-ui-smaller); margin: 0; }
 
-/* Bandeau d'état du panneau (mobile : pas de barre d'état) */
+/* Panel status banner (mobile has no status bar) */
 .gdrive-fod-band {
   display: flex;
   flex-wrap: wrap;
@@ -428,7 +427,7 @@
 .gdrive-fod-chip.is-warning { color: var(--color-orange); }
 .gdrive-fod-chip.is-quiet { background: transparent; color: var(--text-muted); }
 
-/* Envoi en un toucher sur les éléments présents seulement ici */
+/* One-tap upload for items only on this device */
 .gdrive-fod-upload-btn {
   margin-left: auto;
   padding: 6px;
