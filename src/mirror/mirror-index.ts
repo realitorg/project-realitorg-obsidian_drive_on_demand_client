@@ -79,6 +79,13 @@ export class MirrorIndex {
     await this.persist();
   }
 
+  async setMd5(path: string, md5: string): Promise<void> {
+    const e = this.entries[toNfc(path)];
+    if (!e) return;
+    e.md5Checksum = md5;
+    await this.persist();
+  }
+
   async setRevision(path: string, rev: string): Promise<void> {
     const e = this.entries[toNfc(path)];
     if (!e) return;

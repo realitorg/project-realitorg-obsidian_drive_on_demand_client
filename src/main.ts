@@ -312,6 +312,8 @@ export default class GoogleDriveFodPlugin extends Plugin {
     const resolver = new ConflictResolver({
       readText: (p) => vaultOps.readText(p),
       writeText: (p, d) => vaultOps.writeText(p, d),
+      readBinary: (p) => vaultOps.readBinary(p),
+      writeBinary: (p, d) => vaultOps.writeBinary(p, d),
       exists: (p) => vaultOps.exists(p),
       rename: (o, n) => vaultOps.rename(o, n),
       trash: async (p) => {

@@ -3,6 +3,7 @@ import type { DriveClient } from '../drive/drive-client';
 import type { MirrorIndex } from '../mirror/mirror-index';
 import type { SelectiveSyncState } from './selective-sync-state';
 import { hashContent } from '../util/content-hash';
+import { md5 } from '../util/md5';
 import { conflictName, defaultConflictLabel } from '../util/conflict-name';
 import { isText } from '../mirror/hydrator';
 import { isGoogleNative } from '../drive/drive-client';
@@ -47,11 +48,35 @@ export class PullManager {
     this.opts.onStatus?.('busy');
     try {
       if (!isText(entry.mimeType, path)) {
-        // binaire : pas de push-back donc pas de conflit possible — on retélécharge simplement
+        // binaire : comparé par MD5 (celui que donne le drive), jamais ligne à ligne
+        const base = entry.md5Checksum;
+        if (remote.md5Checksum && remote.md5Checksum === base) {
+          await this.opts.index.setRevision(path, remote.headRevisionId); // seules les métadonnées ont bougé
+          return 'up-to-date';
+        }
+        const local = await this.opts.vault.readBinary(path);
+        const lm = md5(local);
+        if (remote.md5Checksum && lm === remote.md5Checksum) {
+          await this.opts.index.setRevision(path, remote.headRevisionId);
+          await this.opts.index.setMd5(path, lm);
+          return 'up-to-date';
+        }
         const buffer = await this.opts.drive.readBinary(entry.driveId);
-        await this.opts.vault.writeBinary(path, buffer);
-        await this.opts.index.setRevision(path, remote.headRevisionId);
-        return 'pulled';
+        if (!base || lm === base) {
+          // pas de modification ici → prend la version du drive
+          await this.opts.vault.writeBinary(path, buffer);
+          await this.opts.index.setMd5(path, md5(buffer));
+          await this.opts.index.setRevision(path, remote.headRevisionId);
+          return 'pulled';
+        }
+        // modifié des deux côtés → copie de la version du drive, on garde et envoie la locale
+        const cp = conflictName(path, this.label());
+        await this.opts.vault.writeBinary(cp, buffer);
+        this.opts.onConflict?.(path, cp);
+        const up = await this.opts.drive.updateBinary(entry.driveId, local, entry.mimeType);
+        if (up.headRevisionId) await this.opts.index.setRevision(path, up.headRevisionId);
+        await this.opts.index.setMd5(path, up.md5Checksum ?? lm);
+        return 'conflict';
       }
 
       const local = await this.opts.vault.readText(path);

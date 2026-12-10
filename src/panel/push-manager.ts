@@ -1,8 +1,9 @@
 import type { VaultOps } from '../mirror/tree-mirror';
 import type { DriveClient } from '../drive/drive-client';
-import type { MirrorIndex } from '../mirror/mirror-index';
+import type { MirrorIndex, MirrorEntry } from '../mirror/mirror-index';
 import type { SelectiveSyncState } from './selective-sync-state';
 import { hashContent } from '../util/content-hash';
+import { md5 } from '../util/md5';
 import { conflictName, defaultConflictLabel } from '../util/conflict-name';
 import { isText } from '../mirror/hydrator';
 import { isGoogleNative } from '../drive/drive-client';
@@ -74,7 +75,8 @@ export class PushManager {
   private async flushNow(path: string): Promise<void> {
     const entry = this.opts.index.get(path);
     if (!entry || !this.opts.state.isSynced(path)) return;
-    if (isGoogleNative(entry.mimeType) || !isText(entry.mimeType, path)) return; // jamais de push pour un binaire ou un lien Google natif
+    if (isGoogleNative(entry.mimeType)) return; // lien vers un document Google : rien à envoyer
+    if (!isText(entry.mimeType, path)) return this.flushBinary(path, entry);
     const content = await this.opts.vault.readText(path);
     const h = hashContent(content);
     if (entry.syncedHash === h) return; // pas de vrai changement local
@@ -105,6 +107,39 @@ export class PushManager {
     } catch (err) {
       // échec (typiquement hors-ligne) → on inscrit au livret pour re-tenter plus tard,
       // garantissant qu'aucune modif locale n'est perdue même après un redémarrage.
+      await this.opts.outbox?.add(path);
+      this.opts.onStatus?.('error');
+      throw err;
+    }
+  }
+
+  /** Binaire modifié ici (PDF annoté, image retouchée…) : envoyé octet pour octet. Conflit
+   *  si le drive a aussi changé depuis la dernière synchronisation (comparaison par MD5). */
+  private async flushBinary(path: string, entry: MirrorEntry): Promise<void> {
+    const local = await this.opts.vault.readBinary(path);
+    const lm = md5(local);
+    if (entry.md5Checksum === lm) return; // pas de vrai changement local
+
+    this.opts.onStatus?.('busy');
+    try {
+      const remote = await this.opts.drive.getRevision(entry.driveId);
+      if (remote.md5Checksum === lm) {
+        await this.opts.index.setMd5(path, lm); // même contenu des deux côtés
+        if (remote.headRevisionId) await this.opts.index.setRevision(path, remote.headRevisionId);
+      } else {
+        if (entry.headRevisionId && remote.headRevisionId && remote.headRevisionId !== entry.headRevisionId
+          && remote.md5Checksum !== entry.md5Checksum) {
+          const cp = conflictName(path, (this.opts.now ?? (() => defaultConflictLabel()))());
+          await this.opts.vault.writeBinary(cp, await this.opts.drive.readBinary(entry.driveId));
+          this.opts.onConflict?.(path, cp);
+        }
+        const up = await this.opts.drive.updateBinary(entry.driveId, local, entry.mimeType);
+        await this.opts.index.setMd5(path, up.md5Checksum ?? lm);
+        if (up.headRevisionId) await this.opts.index.setRevision(path, up.headRevisionId);
+      }
+      await this.opts.outbox?.remove(path);
+      this.opts.onStatus?.('ok');
+    } catch (err) {
       await this.opts.outbox?.add(path);
       this.opts.onStatus?.('error');
       throw err;

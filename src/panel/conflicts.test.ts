@@ -6,6 +6,8 @@ function fakeVault(files: Record<string, string>) {
   const pushed: string[] = [];
   const resolver = new ConflictResolver({
     readText: async (p) => files[p],
+    readBinary: async (p) => new TextEncoder().encode(files[p]).buffer,
+    writeBinary: async (p, d) => { files[p] = `bin:${new TextDecoder().decode(d)}`; },
     writeText: async (p, d) => { files[p] = d; },
     exists: async (p) => p in files,
     rename: async (o, n) => { files[n] = files[o]; delete files[o]; },
@@ -72,4 +74,14 @@ describe('resolveAll', () => {
     await resolveAll(v.resolver, [old, recent], 'local');
     expect(v.files).toEqual({ 'n.md': 'local' });
   });
+
+describe('ConflictResolver, binaires', () => {
+  it('garder le drive pour un PDF : copie octet pour octet', async () => {
+    const pdf: ConflictPair = { original: 'd.pdf', copy: 'd (conflit L).pdf', label: 'L' };
+    const v = fakeVault({ 'd.pdf': 'local', [pdf.copy]: 'drive' });
+    await v.resolver.keepRemote(pdf);
+    expect(v.files).toEqual({ 'd.pdf': 'bin:drive' });
+    expect(v.pushed).toEqual(['d.pdf']);
+  });
+});
 });

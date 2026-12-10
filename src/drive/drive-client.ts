@@ -175,13 +175,25 @@ export class DriveClient {
     return res.json<{ headRevisionId?: string }>().headRevisionId;
   }
 
-  async getRevision(fileId: string): Promise<{ headRevisionId?: string; modifiedTime?: string }> {
+  /** Remplace le contenu d'un fichier binaire, octet pour octet. */
+  async updateBinary(fileId: string, data: ArrayBuffer, mimeType: string): Promise<{ headRevisionId?: string; md5Checksum?: string }> {
     const res = await this.http({
-      url: `${API}/files/${fileId}?fields=headRevisionId,modifiedTime`,
+      url: `${UPLOAD}/files/${fileId}?uploadType=media&fields=headRevisionId,md5Checksum`,
+      method: 'PATCH',
+      headers: { ...(await this.headers()), 'Content-Type': mimeType || 'application/octet-stream' },
+      body: data,
+    });
+    if (res.status !== 200) throw new Error(`Drive updateBinary ${res.status}: ${res.text}`);
+    return res.json<{ headRevisionId?: string; md5Checksum?: string }>();
+  }
+
+  async getRevision(fileId: string): Promise<{ headRevisionId?: string; modifiedTime?: string; md5Checksum?: string }> {
+    const res = await this.http({
+      url: `${API}/files/${fileId}?fields=headRevisionId,modifiedTime,md5Checksum`,
       headers: await this.headers(),
     });
     if (res.status !== 200) throw new Error(`Drive getRevision ${res.status}`);
-    return res.json<{ headRevisionId?: string; modifiedTime?: string }>();
+    return res.json<{ headRevisionId?: string; modifiedTime?: string; md5Checksum?: string }>();
   }
 
   async createFile(parentId: string, name: string, content: string): Promise<{ id: string; headRevisionId?: string }> {
@@ -206,7 +218,7 @@ export class DriveClient {
     name: string,
     data: ArrayBuffer,
     mimeType: string,
-  ): Promise<{ id: string; headRevisionId?: string }> {
+  ): Promise<{ id: string; headRevisionId?: string; md5Checksum?: string }> {
     const boundary = 'gdrive-fod-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
     const meta = JSON.stringify({ name, parents: [parentId] });
     const encoder = new TextEncoder();
@@ -220,14 +232,14 @@ export class DriveClient {
     body.set(new Uint8Array(data), preamble.length);
     body.set(epilogue, preamble.length + data.byteLength);
     const res = await this.http({
-      url: `${UPLOAD}/files?uploadType=multipart&fields=id,headRevisionId`,
+      url: `${UPLOAD}/files?uploadType=multipart&fields=id,headRevisionId,md5Checksum`,
       method: 'POST',
       headers: { ...(await this.headers()), 'Content-Type': `multipart/related; boundary=${boundary}` },
       body: body.buffer,
     });
     if (res.status !== 200) throw new Error(`Drive createBinaryFile ${res.status}: ${res.text}`);
-    const j = res.json<{ id: string; headRevisionId?: string }>();
-    return { id: j.id, headRevisionId: j.headRevisionId };
+    const j = res.json<{ id: string; headRevisionId?: string; md5Checksum?: string }>();
+    return { id: j.id, headRevisionId: j.headRevisionId, md5Checksum: j.md5Checksum };
   }
 
   async createDriveFolder(parentId: string, name: string): Promise<{ id: string }> {

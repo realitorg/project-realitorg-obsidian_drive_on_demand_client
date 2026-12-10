@@ -7,6 +7,7 @@ import type { VaultOps } from '../mirror/tree-mirror';
 import type { PersistAdapter } from '../auth/token-store';
 import type { HttpFn, HttpResponse } from '../http';
 import { hashContent } from '../util/content-hash';
+import { md5 } from '../util/md5';
 
 function ad() {
   const raw: Record<string, unknown> = {};
@@ -224,5 +225,46 @@ describe('PushManager', () => {
     await pm.pushDirty();
     expect(calls).toEqual([{ id: 'M', content: 'nouveau' }]);
     expect(index.get('modifie.md')?.syncedHash).toBe(hashContent('nouveau'));
+  });
+
+  describe('binaires', () => {
+    const bin = (str: string) => new TextEncoder().encode(str).buffer;
+    async function setupBin(localBytes: string, remote: { headRevisionId?: string; md5Checksum?: string }) {
+      const index = new MirrorIndex(ad()); await index.load();
+      await index.set('doc.pdf', ENTRY({ mimeType: 'application/pdf', headRevisionId: 'r1', md5Checksum: md5(bin('base')) }));
+      const state = new SelectiveSyncState(ad()); await state.load(); await state.setFileSynced('doc.pdf', true);
+      const writes: string[] = [];
+      const vault = { ...vaultReturning(''), readBinary: async () => bin(localBytes), writeBinary: async (p: string) => { writes.push(p); } };
+      const { drive } = driveSpy();
+      vi.spyOn(drive, 'getRevision').mockResolvedValue(remote);
+      const updateBinary = vi.spyOn(drive, 'updateBinary').mockResolvedValue({ headRevisionId: 'r9', md5Checksum: md5(bin(localBytes)) });
+      vi.spyOn(drive, 'readBinary').mockResolvedValue(bin('drive'));
+      const conflicts: string[] = [];
+      const pm = new PushManager({ vault, drive, index, state, now: () => 'L', onConflict: (_p, cp) => conflicts.push(cp) });
+      return { pm, index, updateBinary, writes, conflicts };
+    }
+
+    it('PDF modifié ici, drive inchangé : envoyé octet pour octet', async () => {
+      const t = await setupBin('annoté', { headRevisionId: 'r1', md5Checksum: md5(bin('base')) });
+      await t.pm.flush('doc.pdf');
+      expect(t.updateBinary).toHaveBeenCalledWith('D', bin('annoté'), 'application/pdf');
+      expect(t.conflicts).toEqual([]);
+      expect(t.index.get('doc.pdf')?.md5Checksum).toBe(md5(bin('annoté')));
+      expect(t.index.get('doc.pdf')?.headRevisionId).toBe('r9');
+    });
+
+    it('inchangé ici : rien n\'est envoyé', async () => {
+      const t = await setupBin('base', { headRevisionId: 'r1' });
+      await t.pm.flush('doc.pdf');
+      expect(t.updateBinary).not.toHaveBeenCalled();
+    });
+
+    it('modifié des deux côtés : version du drive mise de côté, la locale envoyée', async () => {
+      const t = await setupBin('annoté', { headRevisionId: 'r2', md5Checksum: md5(bin('drive')) });
+      await t.pm.flush('doc.pdf');
+      expect(t.conflicts).toEqual(['doc (conflit L).pdf']);
+      expect(t.writes).toEqual(['doc (conflit L).pdf']);
+      expect(t.updateBinary).toHaveBeenCalled();
+    });
   });
 });

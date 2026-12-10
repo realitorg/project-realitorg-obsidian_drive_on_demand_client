@@ -2,6 +2,7 @@ import type { VaultOps } from './tree-mirror';
 import type { MirrorIndex } from './mirror-index';
 import { DriveClient, isGoogleNative } from '../drive/drive-client';
 import { hashContent } from '../util/content-hash';
+import { md5 } from '../util/md5';
 
 export type HydrateResult =
   | 'hydrated' | 'already' | 'not-mirrored' | 'folder' | 'google-native';
@@ -33,10 +34,11 @@ export class Hydrator {
       await this.vault.writeText(path, content);
       await this.index.setSyncedHash(path, hashContent(content));
     } else {
-      // binaire (PDF, image, etc.) : téléchargé tel quel, jamais poussé en retour
-      // (pas d'édition binaire depuis Obsidian) — donc pas de syncedHash à poser.
+      // binaire (PDF, image, etc.) : téléchargé tel quel ; son MD5 sert de base pour
+      // savoir s'il a été modifié ici.
       const buffer = await this.drive.readBinary(e.driveId);
       await this.vault.writeBinary(path, buffer);
+      await this.index.setMd5(path, md5(buffer));
     }
     await this.index.markHydrated(path);
     return 'hydrated';

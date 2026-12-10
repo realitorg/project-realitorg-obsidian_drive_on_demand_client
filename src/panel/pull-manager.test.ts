@@ -7,6 +7,7 @@ import type { VaultOps } from '../mirror/tree-mirror';
 import type { PersistAdapter } from '../auth/token-store';
 import type { HttpFn, HttpResponse } from '../http';
 import { hashContent } from '../util/content-hash';
+import { md5 } from '../util/md5';
 import { PathLocks } from '../util/path-locks';
 
 function ad() { const raw: Record<string, unknown> = {}; const a: PersistAdapter = { async load() { return raw; }, async save(d) { Object.keys(raw).forEach((k) => delete raw[k]); Object.assign(raw, d); } }; return a; }
@@ -165,5 +166,43 @@ describe('PullManager.refreshFile', () => {
     vi.spyOn(drive, 'readText').mockRejectedValue(new Error('Drive readText 500'));
     await expect(pm.refreshFile('n.md')).rejects.toThrow('500');
     expect(statuses).toEqual(['busy', 'ok']);
+  });
+
+  it('binaire modifié des deux côtés : copie de conflit, la version locale est envoyée', async () => {
+    const bin = (str: string) => new TextEncoder().encode(str).buffer;
+    const index = new MirrorIndex(ad()); await index.load();
+    await index.set('img.png', ENTRY({ mimeType: 'image/png', headRevisionId: 'r1', md5Checksum: md5(bin('base')) }));
+    const state = new SelectiveSyncState(ad()); await state.load(); await state.setFileSynced('img.png', true);
+    const drive = driveObj();
+    vi.spyOn(drive, 'getRevision').mockResolvedValue({ headRevisionId: 'r2', md5Checksum: md5(bin('drive')) });
+    vi.spyOn(drive, 'readBinary').mockResolvedValue(bin('drive'));
+    const updateBinary = vi.spyOn(drive, 'updateBinary').mockResolvedValue({ headRevisionId: 'r3' });
+    const binWrites: string[] = [];
+    const { vault } = vaultObj('');
+    const v = { ...vault, readBinary: async () => bin('local'), writeBinary: async (p: string) => { binWrites.push(p); } };
+    const pm = new PullManager({ vault: v, drive, index, state, now: () => 'L' });
+    expect(await pm.refreshFile('img.png')).toBe('conflict');
+    expect(binWrites).toEqual(['img (conflit L).png']);
+    expect(updateBinary).toHaveBeenCalledWith('D', bin('local'), 'image/png');
+    expect(index.get('img.png')?.md5Checksum).toBe(md5(bin('local')));
+  });
+
+  it('binaire modifié sur le drive seulement : remplacé par la version du drive', async () => {
+    const bin = (str: string) => new TextEncoder().encode(str).buffer;
+    const index = new MirrorIndex(ad()); await index.load();
+    await index.set('img.png', ENTRY({ mimeType: 'image/png', headRevisionId: 'r1', md5Checksum: md5(bin('base')) }));
+    const state = new SelectiveSyncState(ad()); await state.load(); await state.setFileSynced('img.png', true);
+    const drive = driveObj();
+    vi.spyOn(drive, 'getRevision').mockResolvedValue({ headRevisionId: 'r2', md5Checksum: md5(bin('drive')) });
+    vi.spyOn(drive, 'readBinary').mockResolvedValue(bin('drive'));
+    const updateBinary = vi.spyOn(drive, 'updateBinary');
+    const binWrites: string[] = [];
+    const { vault } = vaultObj('');
+    const v = { ...vault, readBinary: async () => bin('base'), writeBinary: async (p: string) => { binWrites.push(p); } };
+    const pm = new PullManager({ vault: v, drive, index, state });
+    expect(await pm.refreshFile('img.png')).toBe('pulled');
+    expect(binWrites).toEqual(['img.png']);
+    expect(updateBinary).not.toHaveBeenCalled();
+    expect(index.get('img.png')?.md5Checksum).toBe(md5(bin('drive')));
   });
 });

@@ -20,11 +20,12 @@ This plugin is **free during the current beta**. Later, a low-cost subscription 
 
 - **Lazy Drive panel** — browse your whole Drive (tested on 15 000+ items) without downloading anything.
 - **Selective sync** — a small status mark per file and folder (synced, partly synced, not synced). Only what you choose is materialised in your vault. Long-press (mobile) or right-click (desktop) a row to sync it or see its details: progress, partly synced folders, failed files, free up local space, open in Google Drive.
-- **Files-on-demand** — text, Markdown, PDFs, images and other binaries download on demand, no size limit.
+- **Files-on-demand** — text, Markdown, PDFs, images and other binaries download on demand, no size limit. Binaries edited in Obsidian (an annotated PDF, a replaced image) are sent back byte for byte, compared by MD5.
 - **Automatic two-way sync** — edits made in Obsidian push to Drive; changes made elsewhere (Drive web, Drive Desktop, another device) are pulled back automatically (checked every ~60 s via Google's efficient Changes API). Renames, moves and deletions follow in both directions.
 - **Safe deletions** — a deletion is never permanent: it goes to the Google Drive trash (30 days) or to the vault's `.trash` folder. A file with local edits not yet uploaded is never deleted. More than 10 deletions at once ask for confirmation first. Unticking a file only removes the local copy, never the Drive one.
 - **Offline-resilient** — a persistent outbox re-sends your local changes when you come back online; nothing is lost during an outage.
-- **Conflict-safe** — if both sides changed, a `(conflict …)` copy is created; your data is never silently overwritten.
+- **Conflict-safe** — if both sides changed, the drive version is kept aside in a `(conflit …)` copy; your data is never silently overwritten. Tap the status bar cloud to list conflicts, compare both versions line by line and keep this device, the drive, both, or merge by hand.
+- **Repair** — one pass that checks every synced item against the drive and sets names, locations, deletions and contents straight.
 - **Google Docs / Sheets / Slides** — synced as clickable `.md` link notes to their native editor.
 - **Working folder** — pick any sub-folder of your Drive as the root of your vault.
 - **Connection status** — a single indicator in the status bar (online / offline / syncing).

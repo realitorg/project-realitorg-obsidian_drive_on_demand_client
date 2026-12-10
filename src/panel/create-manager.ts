@@ -8,6 +8,7 @@ import { isFolder as isDriveFolder } from '../drive/drive-client';
 import { guessMimeType } from '../util/mime';
 import { toNfc } from '../util/nfc';
 import { reindexPaths } from '../mirror/reindex';
+import { md5 } from '../util/md5';
 import { isConflictCopy } from './conflicts';
 
 export type CreateResult = 'created' | 'skipped';
@@ -174,9 +175,10 @@ export class CreateManager {
     } else {
       const buffer = await this.opts.vault.readBinary(path);
       const mimeType = guessMimeType(name);
-      const { id, headRevisionId } = await this.opts.drive.createBinaryFile(parentDriveId, name, buffer, mimeType);
+      const { id, headRevisionId, md5Checksum } = await this.opts.drive.createBinaryFile(parentDriveId, name, buffer, mimeType);
       await this.opts.index.set(path, {
         driveId: id, mimeType, isFolder: false, hydrated: true, pinned: true, headRevisionId,
+        md5Checksum: md5Checksum ?? md5(buffer),
       });
     }
     await this.opts.state.setFileSynced(path, true);

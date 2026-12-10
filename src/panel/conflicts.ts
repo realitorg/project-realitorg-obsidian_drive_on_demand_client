@@ -1,4 +1,10 @@
 import { parseConflictCopy } from '../util/conflict-name';
+import { isText } from '../mirror/hydrator';
+
+/** Note ou fichier texte (comparable ligne à ligne), sinon binaire (PDF, image…). */
+export function isTextPath(path: string): boolean {
+  return isText('', path);
+}
 
 /** Une note et la copie de la version du drive laissée par un conflit. */
 export interface ConflictPair {
@@ -27,6 +33,8 @@ export function isConflictCopy(path: string): boolean {
 export interface ConflictResolverOptions {
   readText(path: string): Promise<string>;
   writeText(path: string, data: string): Promise<void>;
+  readBinary(path: string): Promise<ArrayBuffer>;
+  writeBinary(path: string, data: ArrayBuffer): Promise<void>;
   exists(path: string): Promise<boolean>;
   rename(oldPath: string, newPath: string): Promise<void>;
   /** Supprime la copie selon la préférence de suppression d'Obsidian (corbeille par défaut). */
@@ -47,7 +55,8 @@ export class ConflictResolver {
 
   /** Garde la version du drive. */
   async keepRemote(c: ConflictPair): Promise<void> {
-    await this.opts.writeText(c.original, await this.opts.readText(c.copy));
+    if (isTextPath(c.original)) await this.opts.writeText(c.original, await this.opts.readText(c.copy));
+    else await this.opts.writeBinary(c.original, await this.opts.readBinary(c.copy));
     await this.opts.trash(c.copy);
     await this.opts.push(c.original);
   }

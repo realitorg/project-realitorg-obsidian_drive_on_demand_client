@@ -1,6 +1,6 @@
 import { errorText } from '../util/error-text';
 import { App, ButtonComponent, Modal, Notice, Setting, TextComponent } from 'obsidian';
-import { resolveAll, type ConflictPair, type ConflictResolver } from './conflicts';
+import { isTextPath, resolveAll, type ConflictPair, type ConflictResolver } from './conflicts';
 import { confirmModal } from './confirm-modal';
 import { changedLineCount, diffLines } from '../util/line-diff';
 import { t } from '../i18n';
@@ -65,6 +65,7 @@ export class ConflictsModal extends Modal {
         row.createDiv({ cls: 'gdrive-fod-conflict-name', text: fileName(c.original) });
         const meta = row.createDiv({ cls: 'gdrive-fod-conflict-meta', text: c.label.replace('_', ' ') });
         row.onclick = () => new ConflictCompareModal(this.app, this.ctl, c, () => void this.render()).open();
+        if (!isTextPath(c.original)) continue; // binaire : pas de comptage de lignes
         void Promise.all([this.ctl.readText(c.original), this.ctl.readText(c.copy)])
           .then(([a, b]) => meta.setText(`${c.label.replace('_', ' ')} · ${t('conflicts.lines', { count: changedLineCount(diffLines(a, b)) })}`))
           .catch(() => undefined);
@@ -127,14 +128,21 @@ export class ConflictCompareModal extends Modal {
   private async render(): Promise<void> {
     const el = this.contentEl;
     el.empty();
-    const [local, remote] = await Promise.all([this.ctl.readText(this.c.original), this.ctl.readText(this.c.copy)]);
+    const text = isTextPath(this.c.original);
+    const [local, remote] = text
+      ? await Promise.all([this.ctl.readText(this.c.original), this.ctl.readText(this.c.copy)])
+      : ['', ''];
     const legend = el.createDiv({ cls: 'gdrive-fod-diff-legend' });
     legend.createSpan({ cls: 'gdrive-fod-diff-local', text: t('conflicts.legendLocal') });
     legend.createSpan({ cls: 'gdrive-fod-diff-remote', text: t('conflicts.legendRemote', { label: this.c.label.replace('_', ' ') }) });
 
-    const diff = el.createDiv({ cls: 'gdrive-fod-diff' });
-    for (const d of diffLines(local, remote)) {
-      diff.createDiv({ cls: `gdrive-fod-diff-line is-${d.kind}`, text: d.text === '' ? ' ' : d.text });
+    if (text) {
+      const diff = el.createDiv({ cls: 'gdrive-fod-diff' });
+      for (const d of diffLines(local, remote)) {
+        diff.createDiv({ cls: `gdrive-fod-diff-line is-${d.kind}`, text: d.text === '' ? ' ' : d.text });
+      }
+    } else {
+      el.createEl('p', { cls: 'gdrive-fod-conflicts-empty', text: t('conflicts.binary', { copy: fileName(this.c.copy) }) });
     }
 
     const actions = el.createDiv({ cls: 'gdrive-fod-conflict-actions' });
@@ -145,7 +153,7 @@ export class ConflictCompareModal extends Modal {
     act(t('conflicts.keepLocal'), () => this.ctl.resolver.keepLocal(this.c), true);
     act(t('conflicts.keepRemote'), () => this.ctl.resolver.keepRemote(this.c));
     new ButtonComponent(actions).setButtonText(t('conflicts.keepBoth')).onClick(() => this.askName());
-    act(t('conflicts.merge'), async () => {
+    if (text) act(t('conflicts.merge'), async () => {
       await this.ctl.resolver.merge(this.c, t('conflicts.mergeSeparator', { label: this.c.label.replace('_', ' ') }));
       this.ctl.openNote(this.c.original);
     });
