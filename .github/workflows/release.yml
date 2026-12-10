@@ -4,7 +4,7 @@
 #
 # The files are built here, from the tag's code, and signed with a GitHub provenance
 # attestation: anyone can verify that they come from this repository.
-#   gh attestation verify main.js -R realitorg/app-realitorg-obsidiandriveondemand-client-obsidian-ts
+#   gh attestation verify main.js -R realitorg/project-realitorg-obsidian_drive_on_demand_client
 #
 # To publish: update manifest.json, package.json and versions.json, commit,
 # then push an annotated tag whose first line serves as the release title.
