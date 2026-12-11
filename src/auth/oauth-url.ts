@@ -5,6 +5,8 @@ export interface ConsentUrlOptions {
   state: string;
   /** PKCE S256 challenge (device flow). */
   codeChallenge?: string;
+  /** Language of Google's sign-in pages (`hl`), the plugin's own language. */
+  language?: string;
 }
 
 /** Google OAuth consent URL. `access_type=offline` + `prompt=consent`
@@ -23,5 +25,6 @@ export function buildConsentUrl(opts: ConsentUrlOptions): string {
     params.set('code_challenge', opts.codeChallenge);
     params.set('code_challenge_method', 'S256');
   }
+  if (opts.language) params.set('hl', opts.language);
   return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
 }

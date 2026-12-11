@@ -30,4 +30,10 @@ describe('buildConsentUrl', () => {
     expect(pkce.searchParams.get('code_challenge')).toBe('CH');
     expect(pkce.searchParams.get('code_challenge_method')).toBe('S256');
   });
+
+  it('language → hl, absent otherwise', () => {
+    const base = { clientId: 'C', redirectUri: 'http://127.0.0.1:47823', scope: 'S', state: 'X' };
+    expect(new URL(buildConsentUrl({ ...base, language: 'en' })).searchParams.get('hl')).toBe('en');
+    expect(new URL(buildConsentUrl(base)).searchParams.has('hl')).toBe(false);
+  });
 });

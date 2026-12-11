@@ -36,7 +36,7 @@ import { PushManager } from './panel/push-manager';
 import { PullManager } from './panel/pull-manager';
 import { CreateManager } from './panel/create-manager';
 import { DriveOnDemandSettingTab } from './settings-tab';
-import { t } from './i18n';
+import { t, getLang } from './i18n';
 import { ConflictResolver, findConflicts } from './panel/conflicts';
 import { ConflictsModal } from './panel/conflicts-modal';
 import { SyncStatusStore } from './panel/sync-status';
@@ -499,6 +499,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
       const state = genId(16);
       window.open(buildConsentUrl({
         clientId: signInClient().clientId, redirectUri: DEVICE_REDIRECT, scope: SCOPE, state, codeChallenge: challenge,
+        language: getLang(), // Google's pages in the same language as Obsidian
       }), '_blank');
       void this.pendingAuth.set({ state, verifier });
       void createPkce().then((next) => { prepared = next; });
