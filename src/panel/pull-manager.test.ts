@@ -131,6 +131,33 @@ describe('PullManager.refreshFile', () => {
     expect(r).toEqual({ pulled: 1, conflicts: 0, failed: 0 }); // a up-to-date (r1==r1), b pulled (r2!=r1, local intact)
   });
 
+  it('refreshAllSynced: connection lost → stops (thrown) and resumes skipping what is done; a Drive error is reported, not thrown', async () => {
+    const index = new MirrorIndex(ad()); await index.load();
+    for (const p of ['a.md', 'b.md', 'c.md']) await index.set(p, ENTRY({ driveId: p, headRevisionId: 'r1', syncedHash: hashContent('same') }));
+    const state = new SelectiveSyncState(ad()); await state.load();
+    for (const p of ['a.md', 'b.md', 'c.md']) await state.setFileSynced(p, true);
+    const drive = driveObj();
+    let asleep = true;
+    const getRevision = vi.spyOn(drive, 'getRevision').mockImplementation(async (id: string) => {
+      if (id === 'b.md' && asleep) throw new Error('Load failed');
+      if (id === 'c.md') throw new Error('Drive getRevision 500: x');
+      return { headRevisionId: 'r1' };
+    });
+    const { vault } = vaultObj('same');
+    const pm = new PullManager({ vault, drive, index, state });
+    const done = new Set<string>();
+    const issues: string[] = [];
+    const opts = { skip: done, onDone: (p: string) => done.add(p), onIssue: (p: string) => issues.push(p) };
+    await expect(pm.refreshAllSynced(opts)).rejects.toThrow('Load failed');
+    expect([...done]).toEqual(['a.md']);
+    asleep = false;
+    getRevision.mockClear();
+    const r = await pm.refreshAllSynced(opts);
+    expect(getRevision.mock.calls.map((c) => c[0])).toEqual(['b.md', 'c.md']);
+    expect(r.failed).toBe(1);
+    expect(issues).toEqual(['c.md']);
+  });
+
   it('refreshFile re-downloads a binary file via readBinary (never readText)', async () => {
     const index = new MirrorIndex(ad()); await index.load();
     await index.set('img.png', ENTRY({ mimeType: 'image/png', headRevisionId: 'r1' }));

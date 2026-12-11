@@ -68,6 +68,10 @@ export interface RepairOptions {
   onProgress?: (done: number, total: number, current?: string) => void;
   /** An item could not be handled: shown to the user with the reason. */
   onIssue?: (path: string, reason: string) => void;
+  /** Drive ids already checked by an interrupted pass: not checked again. */
+  skip?: ReadonlySet<string>;
+  /** An item is settled (in place, moved back): a resumed pass can skip it. */
+  onChecked?: (driveId: string) => void;
 }
 
 export interface RemoteChangeSyncOptions {
@@ -262,7 +266,7 @@ export class RemoteChangeSync {
    *  identical, elsewhere (see relinkLocalFiles). A failing item is counted and skipped. */
   async repair(opts: RepairOptions = {}): Promise<RepairResult> {
     this.folders.clear();
-    const { onProgress, onIssue } = opts;
+    const { onProgress, onIssue, skip, onChecked } = opts;
     const rootMappingId = await this.rootMapping();
     const result: RepairResult = { renamed: 0, removed: 0, relinked: 0, relinkPending: 0, removalPending: 0, failed: 0 };
     const depth = (p: string) => p.split('/').length;
@@ -276,6 +280,7 @@ export class RemoteChangeSync {
       const byId = this.byId();
       const path = byId.get(id);
       onProgress?.(done++, ids.length, path);
+      if (skip?.has(id)) continue;
       if (!path || gone.some((g) => path === g || path.startsWith(`${g}/`))) continue;
       try {
         const st = await this.opts.drive.fileStatus(id);
@@ -286,8 +291,9 @@ export class RemoteChangeSync {
           await this.moveLocal(path, target);
           result.renamed++;
         }
+        onChecked?.(id);
       } catch (e) {
-        if (isNetworkError(e) && !String(e).includes('timed out')) throw e;
+        if (isNetworkError(e)) throw e; // connection lost (phone asleep…): the pass pauses and resumes
         console.error('[gdrive-fod] repair: item skipped', path, e);
         onIssue?.(path, errorText(e));
         result.failed++;
@@ -308,7 +314,7 @@ export class RemoteChangeSync {
       result.relinkPending = r.pending;
       result.failed += r.failed;
     } catch (e) {
-      if (isNetworkError(e) && !String(e).includes('timed out')) throw e;
+      if (isNetworkError(e)) throw e;
       console.error('[gdrive-fod] repair: relink skipped', e);
       onIssue?.('', errorText(e));
       result.failed++;
@@ -432,7 +438,7 @@ export class RemoteChangeSync {
         }
         relinked++;
       } catch (e) {
-        if (isNetworkError(e) && !String(e).includes('timed out')) throw e;
+        if (isNetworkError(e)) throw e;
         console.error('[gdrive-fod] repair: relink skipped', path, e);
         onIssue?.(path, errorText(e));
         failed++;

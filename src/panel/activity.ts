@@ -21,6 +21,8 @@ export interface Job {
   total: number;
   /** Item being processed, shown under the progress bar. */
   current?: string;
+  /** Waiting for the connection or the app to come back; resumes on its own. */
+  paused?: boolean;
   /** Outcome in one sentence, once finished. */
   summary?: string;
   issues: JobIssue[];
@@ -31,6 +33,7 @@ export interface Job {
 
 export interface JobHandle {
   progress(done: number, total: number, current?: string): void;
+  pause(): void;
   issue(path: string, reason: string): void;
   finish(summary: string, action?: JobAction): void;
   fail(reason: string): void;
@@ -67,7 +70,7 @@ export class ActivityStore {
     this.list = [job, ...this.list];
     this.emit();
     const end = (patch: Partial<Job>) => {
-      Object.assign(job, patch, { current: undefined, cancel: undefined });
+      Object.assign(job, patch, { current: undefined, cancel: undefined, paused: false });
       const finished = this.list.filter((j) => j.state !== 'running');
       const drop = new Set(finished.slice(KEEP_FINISHED));
       this.list = this.list.filter((j) => !drop.has(j));
@@ -75,7 +78,11 @@ export class ActivityStore {
     };
     return {
       progress: (done, total, current) => {
-        Object.assign(job, { done, total, current });
+        Object.assign(job, { done, total, current, paused: false });
+        this.emit();
+      },
+      pause: () => {
+        job.paused = true;
         this.emit();
       },
       issue: (path, reason) => {

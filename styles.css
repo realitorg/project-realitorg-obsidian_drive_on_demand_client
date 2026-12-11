@@ -736,3 +736,17 @@
   font-size: var(--font-ui-smaller);
   line-height: 1.4;
 }
+
+.dod-job.is-paused .dod-job-icon {
+  color: var(--color-orange);
+  animation: none;
+}
+
+.dod-job.is-paused .dod-job-fill {
+  background: var(--color-orange);
+}
+
+.dod-job-paused {
+  color: var(--color-orange);
+  font-size: var(--font-ui-smaller);
+}

@@ -41,7 +41,7 @@ export class ActivityModal extends Modal {
   /** Same jobs, states, problems and actions: only the progress moves. */
   private update(): void {
     const jobs = this.store.jobs();
-    const shape = jobs.map((j) => `${j.id}:${j.state}:${j.issues.length}:${j.action ? 1 : 0}:${j.total > 0 ? 1 : 0}`).join('|');
+    const shape = this.shapeOf(jobs);
     if (shape !== this.shape) {
       const scroller = this.modalEl;
       const top = scroller.scrollTop;
@@ -56,11 +56,15 @@ export class ActivityModal extends Modal {
     }
   }
 
+  private shapeOf(jobs: Job[]): string {
+    return jobs.map((j) => `${j.id}:${j.state}:${j.issues.length}:${j.action ? 1 : 0}:${j.total > 0 ? 1 : 0}:${j.paused ? 1 : 0}`).join('|');
+  }
+
   private fillProgress(live: { fill: HTMLElement; bar: HTMLElement; count: HTMLElement; current: HTMLElement }, job: Job): void {
     live.fill.setCssProps({ '--dod-progress': job.total > 0 ? `${Math.round((job.done / job.total) * 100)}%` : '30%' });
     live.bar.toggleClass('is-indeterminate', job.total === 0);
     live.count.setText(job.total > 0 ? t('activity.count', { done: job.done, total: job.total }) : t('activity.preparing'));
-    live.current.setText(job.current ? (job.current.split('/').pop() ?? job.current) : '');
+    live.current.setText(job.paused ? '' : job.current ? (job.current.split('/').pop() ?? job.current) : '');
   }
 
   private render(): void {
@@ -68,7 +72,7 @@ export class ActivityModal extends Modal {
     el.empty();
     this.live.clear();
     const jobs = this.store.jobs();
-    this.shape = jobs.map((j) => `${j.id}:${j.state}:${j.issues.length}:${j.action ? 1 : 0}:${j.total > 0 ? 1 : 0}`).join('|');
+    this.shape = this.shapeOf(jobs);
     if (jobs.length === 0) el.createDiv({ text: t('activity.empty'), cls: 'dod-activity-empty' });
     for (const job of jobs) this.renderJob(el.createDiv({ cls: `dod-job is-${job.state}` }), job);
     if (this.store.running()) el.createDiv({ text: t('activity.closeHint'), cls: 'dod-activity-hint' });
@@ -84,7 +88,7 @@ export class ActivityModal extends Modal {
   private renderJob(card: HTMLElement, job: Job): void {
     const head = card.createDiv({ cls: 'dod-job-head' });
     const icon = head.createSpan({ cls: 'dod-job-icon' });
-    setIcon(icon, job.state === 'running' ? 'refresh-cw' : job.state === 'done' ? (job.issues.length ? 'alert-triangle' : 'check-circle-2') : job.state === 'failed' ? 'x-circle' : 'circle-slash');
+    setIcon(icon, job.state === 'running' ? (job.paused ? 'pause-circle' : 'refresh-cw') : job.state === 'done' ? (job.issues.length ? 'alert-triangle' : 'check-circle-2') : job.state === 'failed' ? 'x-circle' : 'circle-slash');
     head.createSpan({ text: job.title, cls: 'dod-job-title' });
     if (job.state === 'running' && job.cancel) {
       const cancel = head.createEl('button', { text: t('activity.cancel'), cls: 'dod-job-cancel' });
@@ -98,6 +102,10 @@ export class ActivityModal extends Modal {
       const live = { fill, bar, count: meta.createSpan(), current: meta.createSpan({ cls: 'dod-job-current' }) };
       this.live.set(job.id, live);
       this.fillProgress(live, job);
+      if (job.paused) {
+        card.addClass('is-paused');
+        card.createDiv({ text: t('activity.paused'), cls: 'dod-job-paused' });
+      }
     } else if (job.state === 'cancelled') {
       card.createDiv({ text: t('activity.cancelled'), cls: 'dod-job-summary' });
     } else if (job.summary) {

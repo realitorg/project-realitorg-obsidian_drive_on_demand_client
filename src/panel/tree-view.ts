@@ -86,7 +86,9 @@ export class DriveTreeView extends ItemView {
     const awaiting = src.activity.awaiting();
     let line = statusLine(snap, Date.now());
     if (running && line.tone !== 'error') {
-      line = { tone: 'busy', text: running.total > 0 ? t('band.job', { title: running.title, done: running.done, total: running.total }) : running.title };
+      line = running.paused
+        ? { tone: 'warn', text: t('band.paused', { title: running.title }) }
+        : { tone: 'busy', text: running.total > 0 ? t('band.job', { title: running.title, done: running.done, total: running.total }) : running.title };
     } else if (awaiting?.action && line.tone === 'ok') {
       line = { tone: 'warn', text: awaiting.action.label };
     }
@@ -95,7 +97,7 @@ export class DriveTreeView extends ItemView {
     el.onclick = () => src.openActivity();
     el.setAttr('aria-label', t('band.openActivity'));
     const icon = el.createSpan({ cls: 'gdrive-fod-band-icon' });
-    setIcon(icon, line.tone === 'ok' ? 'check-circle-2' : line.tone === 'busy' ? 'refresh-cw' : line.tone === 'warn' ? (awaiting && !running ? 'inbox' : 'cloud-off') : 'alert-triangle');
+    setIcon(icon, line.tone === 'ok' ? 'check-circle-2' : line.tone === 'busy' ? 'refresh-cw' : line.tone === 'warn' ? (running?.paused ? 'pause-circle' : awaiting && !running ? 'inbox' : 'cloud-off') : 'alert-triangle');
     el.createSpan({ cls: 'gdrive-fod-band-text', text: line.text });
     const actions = el.createDiv({ cls: 'gdrive-fod-band-actions' });
     const chip = (label: string, cls: string, onClick: () => void, iconName?: string) => {

@@ -8,6 +8,8 @@ import { conflictName, defaultConflictLabel } from '../util/conflict-name';
 import { isText } from '../mirror/hydrator';
 import { isGoogleNative } from '../drive/drive-client';
 import type { PathLocks } from '../util/path-locks';
+import { isNetworkError } from '../util/network-error';
+import { errorText } from '../util/error-text';
 
 export type RefreshResult = 'up-to-date' | 'pulled' | 'conflict' | 'not-synced';
 
@@ -111,20 +113,34 @@ export class PullManager {
     }
   }
 
-  async refreshAllSynced(): Promise<{ pulled: number; conflicts: number; failed: number }> {
+  /** Refreshes every synced file. `skip`: paths already done by an interrupted pass.
+   *  A lost connection stops the pass (thrown): the caller pauses and resumes it. */
+  async refreshAllSynced(opts: {
+    skip?: ReadonlySet<string>;
+    onDone?: (path: string) => void;
+    onProgress?: (done: number, total: number, current?: string) => void;
+    onIssue?: (path: string, reason: string) => void;
+  } = {}): Promise<{ pulled: number; conflicts: number; failed: number }> {
     let pulled = 0;
     let conflicts = 0;
     let failed = 0;
-    for (const p of this.opts.state.allSynced()) {
+    const all = this.opts.state.allSynced();
+    for (const [k, p] of all.entries()) {
+      opts.onProgress?.(k, all.length, p);
+      if (opts.skip?.has(p)) continue;
       try {
         const r = await this.refreshFile(p);
         if (r === 'pulled') pulled++;
         else if (r === 'conflict') conflicts++;
+        opts.onDone?.(p);
       } catch (e) {
+        if (isNetworkError(e)) throw e;
         console.error('[gdrive-fod] refresh skipped', p, e); // one failing file does not stop the others
+        opts.onIssue?.(p, errorText(e));
         failed++;
       }
     }
+    opts.onProgress?.(all.length, all.length);
     return { pulled, conflicts, failed };
   }
 }

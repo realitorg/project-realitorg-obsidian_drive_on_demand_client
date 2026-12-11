@@ -42,7 +42,7 @@ import { ConflictsModal } from './panel/conflicts-modal';
 import { SyncStatusStore } from './panel/sync-status';
 import { ActivityStore } from './panel/activity';
 import { ActivityModal } from './panel/activity-modal';
-import { isCancelledError } from './util/cancel-token';
+import { isCancelledError, CancelledError } from './util/cancel-token';
 
 /** Built-in "Desktop app" OAuth client. Google states that the secret of an installed-app
  *  client is not confidential; it is stored reversed and split only to keep it out of
@@ -53,6 +53,21 @@ const DEVICE_CLIENT: AppCredentials = {
   clientSecret: reversed('nYZmFyyVh4K4', 'Bf0RgMIcBLXr', 'oE5W-XPSCOG'),
 };
 const SCOPE = 'https://www.googleapis.com/auth/drive';
+
+/** Resolves once the app is in the foreground and online again, plus a short grace delay
+ *  (the phone's network takes a moment to come back after waking up). */
+function waitUntilBack(cancel: CancelToken): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let backSince = 0;
+    const timer = window.setInterval(() => {
+      if (cancel.isCancelled) { window.clearInterval(timer); reject(new CancelledError()); return; }
+      const back = activeDocument.visibilityState === 'visible' && navigator.onLine;
+      if (!back) { backSince = 0; return; }
+      backSince ||= Date.now();
+      if (Date.now() - backSince >= 3000) { window.clearInterval(timer); resolve(); }
+    }, 1000);
+  });
+}
 
 export default class GoogleDriveFodPlugin extends Plugin {
   private auth!: ObsidianDriveAuth;
@@ -544,24 +559,70 @@ export default class GoogleDriveFodPlugin extends Plugin {
 
     // Drive check ("Repair"): reconciles everything with the drive, in one pass, as an
     // Activity job. Runs on its own at startup (auto), or on demand. Each step skips what
-    // fails and reports it; nothing blocks the rest.
+    // fails and reports it; nothing blocks the rest. A lost connection (phone asleep,
+    // network gone) pauses it: it resumes where it stopped once the app is back and online,
+    // and after a restart too (progress saved in the plugin data).
     this.refreshAllFn = async (onProgress?: VsProgress, token?: CancelToken, auto = false): Promise<string> => {
       if (this.checking) return t('activity.alreadyRunning');
       this.checking = true;
       const cancel = token ?? new CancelToken();
-      const job = this.activity.start(t(auto ? 'activity.jobAutoCheck' : 'activity.jobCheck'), () => cancel.cancel());
+      const saved = this.data.get().checkProgress as { checked?: string[]; refreshed?: string[] } | undefined;
+      const checked = new Set(saved?.checked ?? []);
+      const refreshed = new Set(saved?.refreshed ?? []);
+      const resumed = checked.size + refreshed.size > 0;
+      const job = this.activity.start(
+        t(resumed ? 'activity.jobResumedCheck' : auto ? 'activity.jobAutoCheck' : 'activity.jobCheck'),
+        () => cancel.cancel(),
+      );
+      let unsaved = 0;
+      const saveProgress = async (force = false): Promise<void> => {
+        if (!force && ++unsaved < 25) return;
+        unsaved = 0;
+        this.data.get().checkProgress = { checked: [...checked], refreshed: [...refreshed] };
+        await this.data.persist();
+      };
+      // Runs a step again after a lost connection, skipping what is already done. Three
+      // interruptions in a row without any progress: the connection really is gone.
+      const resumable = async <T>(step: () => Promise<T>): Promise<T> => {
+        let stalls = 0;
+        for (;;) {
+          const before = checked.size + refreshed.size;
+          try {
+            return await step();
+          } catch (e) {
+            if (isCancelledError(e) || !isNetworkError(e)) throw e;
+            stalls = checked.size + refreshed.size > before ? 0 : stalls + 1;
+            if (stalls >= 3) throw e;
+            await saveProgress(true);
+            job.pause();
+            await waitUntilBack(cancel);
+          }
+        }
+      };
       setStatus('busy');
       try {
-        await push.flushDebounced();
-        await push.pushDirty(); // local changes never sent
-        await push.flushPending();
-        cancel.throwIfCancelled();
-        const rep = await remoteSync.repair({ // deleted, renamed, moved, sorted elsewhere
-          onProgress: (done, total, current) => { job.progress(done, total, current); onProgress?.(done, total); },
-          onIssue: (path, reason) => job.issue(path, reason),
+        await resumable(async () => {
+          await push.flushDebounced();
+          await push.pushDirty(); // local changes never sent
+          await push.flushPending();
         });
         cancel.throwIfCancelled();
-        const r = await pull.refreshAllSynced(); // contents
+        let renamed = 0; let removed = 0; let failed = 0;
+        const rep = await resumable(() => remoteSync.repair({ // deleted, renamed, moved, sorted elsewhere
+          onProgress: (done, total, current) => { job.progress(done, total, current); onProgress?.(done, total); },
+          onIssue: (path, reason) => { failed++; job.issue(path, reason); },
+          skip: checked,
+          onChecked: (id) => { checked.add(id); void saveProgress(); },
+        }));
+        renamed += rep.renamed + rep.relinked;
+        removed += rep.removed;
+        cancel.throwIfCancelled();
+        const r = await resumable(() => pull.refreshAllSynced({ // contents
+          skip: refreshed,
+          onDone: (p) => { refreshed.add(p); void saveProgress(); },
+          onProgress: (done, total, current) => job.progress(done, total, current),
+          onIssue: (path, reason) => job.issue(path, reason),
+        }));
         const allFull = syncState.allFullFolders();
         const topLevelFull = allFull.filter(
           (p) => !allFull.some((other) => other !== p && p.startsWith(`${other}/`)),
@@ -571,19 +632,23 @@ export default class GoogleDriveFodPlugin extends Plugin {
           cancel.throwIfCancelled();
           job.progress(0, 0, folderPath);
           try {
-            for (const p of await resyncFolder(folderPath)) { allFailed.push(p); job.issue(p, t('activity.downloadFailed')); } // new items in full folders
+            const missed = await resumable(() => resyncFolder(folderPath)); // new items in full folders
+            for (const p of missed) { allFailed.push(p); job.issue(p, t('activity.downloadFailed')); }
           } catch (e) {
+            if (isCancelledError(e) || isNetworkError(e)) throw e;
             console.error('[gdrive-fod] folder re-scan failed', folderPath, e);
             allFailed.push(folderPath);
             job.issue(folderPath, errorText(e));
           }
         }
+        delete this.data.get().checkProgress; // complete: the next check starts from scratch
+        await this.data.persist();
         refreshPanels();
         conflictCount = listConflicts().length;
         renderStatus();
         const summary = t('settings.repairDone', {
-          renamed: rep.renamed + rep.relinked, removed: rep.removed, pulled: r.pulled,
-          conflicts: conflictCount, failed: rep.failed + r.failed + allFailed.length,
+          renamed, removed, pulled: r.pulled,
+          conflicts: conflictCount, failed: failed + r.failed + allFailed.length,
         });
         // approvals one at a time: put back in place first, then trash what is gone
         job.finish(summary, rep.relinkPending > 0
@@ -593,8 +658,9 @@ export default class GoogleDriveFodPlugin extends Plugin {
             : undefined);
         return summary;
       } catch (e) {
+        await saveProgress(true).catch(() => undefined);
         if (isCancelledError(e)) job.cancelled();
-        else job.fail(errorText(e));
+        else job.fail(isNetworkError(e) ? t('activity.connectionLost') : errorText(e));
         throw e;
       } finally {
         this.checking = false;
@@ -789,7 +855,8 @@ export default class GoogleDriveFodPlugin extends Plugin {
 
   private async autoCheck(): Promise<void> {
     const prefs = (this.data.get().prefs ?? {}) as { lastAutoCheckAt?: number };
-    if (Date.now() - (prefs.lastAutoCheckAt ?? 0) < 12 * 3600_000) return;
+    const interrupted = Boolean(this.data.get().checkProgress);
+    if (!interrupted && Date.now() - (prefs.lastAutoCheckAt ?? 0) < 12 * 3600_000) return;
     if (!navigator.onLine || !(await this.auth.isConnected().catch(() => false))) return;
     try {
       await this.refreshAllFn(undefined, undefined, true);

@@ -437,4 +437,25 @@ describe('RemoteChangeSync', () => {
     expect(vault.trashToVault).toHaveBeenCalledTimes(11);
     expect(index.paths()).toEqual([]);
   });
+
+  it('repair: connection lost → thrown; resumed pass skips the items already checked', async () => {
+    const { rcs, drive } = await setup([], async (i, s) => {
+      await i.set('dir', folderEntry('DIR'));
+      for (const [p, id] of [['dir/a.md', 'A'], ['dir/b.md', 'B']]) { await i.set(p, fileEntry(id)); await s.setFileSynced(p, true); }
+    });
+    let asleep = true;
+    drive.fileStatus.mockImplementation(async (id: string) => {
+      if (id === 'B' && asleep) throw new Error('Load failed');
+      if (id === 'DIR') return { gone: false, parents: ['REALROOT'], name: 'dir' } as never;
+      return { gone: false, parents: ['DIR'], name: id === 'A' ? 'a.md' : 'b.md' } as never;
+    });
+    const checked = new Set<string>();
+    const opts = { skip: checked, onChecked: (id: string) => checked.add(id) };
+    await expect(rcs.repair(opts)).rejects.toThrow('Load failed');
+    expect(checked.has('A')).toBe(true);
+    asleep = false;
+    drive.fileStatus.mockClear();
+    await rcs.repair(opts);
+    expect(drive.fileStatus.mock.calls.map((c) => c[0])).toEqual(['B']);
+  });
 });
