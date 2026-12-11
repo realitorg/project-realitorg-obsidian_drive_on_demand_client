@@ -253,6 +253,30 @@ export class DriveClient {
     return { id: res.json<{ id: string }>().id };
   }
 
+  /** Files (not folders, not trashed) named one of `names`, anywhere in the drive, by
+   *  batches of 30 names per query. */
+  async findByNames(names: string[]): Promise<Array<DriveMeta & { parents: string[] }>> {
+    const fields = 'nextPageToken,files(id,name,mimeType,parents,md5Checksum,headRevisionId,modifiedTime,size)';
+    const esc = (n: string) => n.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const out: Array<DriveMeta & { parents: string[] }> = [];
+    for (let i = 0; i < names.length; i += 30) {
+      const ors = names.slice(i, i + 30).map((n) => `name = '${esc(n)}'`).join(' or ');
+      let pageToken: string | undefined;
+      do {
+        const url =
+          `${API}/files?q=${q(`(${ors}) and trashed=false and mimeType != '${FOLDER_MIME}'`)}` +
+          `&fields=${encodeURIComponent(fields)}&pageSize=1000` +
+          (pageToken ? `&pageToken=${pageToken}` : '');
+        const res = await this.http({ url, headers: await this.headers() });
+        if (res.status !== 200) throw new Error(`Drive findByNames ${res.status}: ${res.text}`);
+        const j = res.json<{ files?: Array<DriveMeta & { parents?: string[] }>; nextPageToken?: string }>();
+        for (const f of j.files ?? []) out.push({ ...f, parents: f.parents ?? [] });
+        pageToken = j.nextPageToken;
+      } while (pageToken);
+    }
+    return out;
+  }
+
   /** Current state of an item: absent (permanently deleted or inaccessible), in the
    *  trash, or present with its parents. */
   async fileStatus(fileId: string): Promise<{ gone: true } | { gone: false; parents: string[]; name?: string }> {

@@ -100,6 +100,8 @@ export default class GoogleDriveFodPlugin extends Plugin {
     this.index = new MirrorIndex(keyedAdapter(this.data, 'mirror'));
     await this.index.load();
     const pluginCreated = new Set<string>();
+    /** Local moves made by the plugin to mirror the drive: never sent back to the drive. */
+    const pluginMoved = new Set<string>();
     const pluginRemoved = new RecentRemovals();
     const vaultOps = new ObsidianVaultOps(
       this.app.vault,
@@ -298,6 +300,9 @@ export default class GoogleDriveFodPlugin extends Plugin {
       hasPendingPush: (p) => outbox.all().some((q) => q === p || q.startsWith(p + '/')),
       confirmMassDelete: (count) =>
         confirmModal(this.app, t('delete.confirmLocal', { count }), t('delete.confirmButton')),
+      localFiles: () => this.app.vault.getFiles().map((f) => ({ path: toNfc(f.path), size: f.stat.size })),
+      confirmRelink: (count) => confirmModal(this.app, t('repair.confirmRelink', { count }), t('repair.confirmRelinkButton')),
+      beforeLocalMove: (p) => pluginMoved.add(p),
     });
     await remoteSync.load();
 
@@ -417,6 +422,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
       // Local move / rename (dragging a file into a synced folder, etc.)
       this.registerEvent(
         this.app.vault.on('rename', (file, oldPath) => {
+          if (pluginMoved.delete(toNfc(file.path))) return;
           void this.handleLocalRename(create, file, oldPath).catch((e) => new Notice(t('main.createError', { error: errorText(e) })));
         }),
       );
@@ -540,7 +546,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
         conflictCount = listConflicts().length;
         renderStatus();
         return t('settings.repairDone', {
-          renamed: rep.renamed, removed: rep.removed, pulled: r.pulled,
+          renamed: rep.renamed + rep.relinked, removed: rep.removed, pulled: r.pulled,
           conflicts: conflictCount, failed: rep.failed + r.failed + allFailed.length,
         });
       } finally {

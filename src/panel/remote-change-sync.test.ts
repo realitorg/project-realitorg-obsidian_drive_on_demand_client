@@ -48,20 +48,47 @@ async function setup(
 }
 
 describe('RemoteChangeSync', () => {
-  it('reconcileOrphans: gone → .trash; moved elsewhere → no longer tracked, kept; still there → intact', async () => {
-    const { rcs, vault, index, onRemoteChanges } = await setup([], async (i, s) => {
+  it('reconcileOrphans: gone → .trash; moved into an unsynced folder → moved locally; out of the root → .trash; still there → intact', async () => {
+    const { rcs, vault, index, state, drive, onRemoteChanges } = await setup([], async (i, s) => {
       await i.set('dir', folderEntry('DIR'));
-      for (const [p, id] of [['dir/gone.md', 'GONE1'], ['dir/moved.md', 'MOVED1'], ['dir/here.md', 'HERE1']]) {
+      for (const [p, id] of [['dir/gone.md', 'GONE1'], ['dir/moved.md', 'M'], ['dir/out.md', 'O'], ['dir/here.md', 'HERE1']]) {
         await i.set(p, fileEntry(id)); await s.setFileSynced(p, true);
       }
     });
-    await rcs.reconcileOrphans(['dir/gone.md', 'dir/moved.md', 'dir/here.md']);
-    expect(vault.trashToVault).toHaveBeenCalledTimes(1);
+    drive.fileStatus.mockImplementation(async (id: string) => {
+      if (id === 'GONE1') return { gone: true };
+      if (id === 'M') return { gone: false, parents: ['SORTED'], name: 'moved.md' } as never;
+      if (id === 'SORTED') return { gone: false, parents: ['ARCHIVE'], name: 'Sorted' } as never;
+      if (id === 'ARCHIVE') return { gone: false, parents: ['REALROOT'], name: 'Archive' } as never;
+      if (id === 'O') return { gone: false, parents: ['SHARED'], name: 'out.md' } as never;
+      if (id === 'SHARED') return { gone: false, parents: [], name: 'Shared' } as never;
+      return { gone: false, parents: ['DIR'], name: 'here.md' } as never;
+    });
+    await rcs.reconcileOrphans(['dir/gone.md', 'dir/moved.md', 'dir/out.md', 'dir/here.md']);
+    expect(vault.rename).toHaveBeenCalledWith('dir/moved.md', 'Archive/Sorted/moved.md');
+    expect(index.get('Archive/Sorted/moved.md')?.driveId).toBe('M');
+    expect(state.isSynced('Archive/Sorted/moved.md')).toBe(true);
+    expect(vault.trashToVault).toHaveBeenCalledTimes(2);
     expect(vault.trashToVault).toHaveBeenCalledWith('dir/gone.md');
-    expect(index.has('dir/gone.md')).toBe(false);
-    expect(index.has('dir/moved.md')).toBe(false);
+    expect(vault.trashToVault).toHaveBeenCalledWith('dir/out.md');
+    expect(index.has('dir/out.md')).toBe(false);
     expect(index.has('dir/here.md')).toBe(true);
     expect(onRemoteChanges).toHaveBeenCalled();
+  });
+
+  it('scan: file sorted on the drive into folders not synced here → moved locally, tracked BEFORE the rename', async () => {
+    const { rcs, vault, index, drive } = await setup(
+      [{ fileId: 'FILE', removed: false, name: 'note.md', parents: ['SORTED'] }],
+      async (i, s) => { await i.set('inbox/note.md', fileEntry('FILE')); await s.setFileSynced('inbox/note.md', true); },
+    );
+    drive.fileStatus.mockImplementation(async (id: string) =>
+      (id === 'SORTED' ? { gone: false, parents: ['REALROOT'], name: 'Sorted' } : { gone: true }) as never);
+    let trackedAtRename = false;
+    vault.rename.mockImplementation(async () => { trackedAtRename = index.has('Sorted/note.md'); });
+    await rcs.scan();
+    expect(vault.rename).toHaveBeenCalledWith('inbox/note.md', 'Sorted/note.md');
+    expect(trackedAtRename).toBe(true);
+    expect(index.has('inbox/note.md')).toBe(false);
   });
 
   it('reconcileOrphans: unpushed local changes → kept, no longer tracked', async () => {
@@ -273,7 +300,7 @@ describe('RemoteChangeSync', () => {
     expect(raw.changesToken).toBe('CUR');
   });
 
-  it('repair: deleted → .trash, renamed → put back in place, moved out of zone → no longer tracked, failure → counted', async () => {
+  it('repair: deleted → .trash, renamed → put back in place, moved out of the root → .trash, failure → counted', async () => {
     const { rcs, vault, index, drive } = await setup([], async (i, s) => {
       await i.set('dir', folderEntry('DIR'));
       for (const [p, id] of [['dir/gone.md', 'G'], ['dir/old.md', 'R'], ['dir/out.md', 'O'], ['dir/ok.md', 'K'], ['dir/err.md', 'E']]) {
@@ -286,14 +313,16 @@ describe('RemoteChangeSync', () => {
       if (id === 'DIR') return { gone: false, parents: ['REALROOT'], name: 'dir' } as never;
       if (id === 'R') return { gone: false, parents: ['DIR'], name: 'new.md' } as never;
       if (id === 'O') return { gone: false, parents: ['AILLEURS'], name: 'out.md' } as never;
+      if (id === 'AILLEURS') return { gone: false, parents: [], name: 'Shared' } as never;
       return { gone: false, parents: ['DIR'], name: 'ok.md' } as never;
     });
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const r = await rcs.repair();
     spy.mockRestore();
-    expect(r).toEqual({ renamed: 1, removed: 1, untracked: 1, failed: 1 });
+    expect(r).toEqual({ renamed: 1, removed: 2, relinked: 0, failed: 1 });
     expect(vault.rename).toHaveBeenCalledWith('dir/old.md', 'dir/new.md');
     expect(vault.trashToVault).toHaveBeenCalledWith('dir/gone.md');
+    expect(vault.trashToVault).toHaveBeenCalledWith('dir/out.md');
     expect(index.has('dir/new.md')).toBe(true);
     expect(index.has('dir/out.md')).toBe(false);
     expect(index.has('dir/ok.md')).toBe(true);
@@ -324,5 +353,71 @@ describe('RemoteChangeSync', () => {
     const r = await rcs.repair();
     expect(vault.rename).not.toHaveBeenCalled();
     expect(r.renamed).toBe(0);
+  });
+
+  it('repair: untracked local file identical to a drive file elsewhere → moved there and tracked, no duplicate', async () => {
+    const content = new TextEncoder().encode('# hello').buffer;
+    const { md5 } = await import('../util/md5');
+    const sum = md5(content);
+    const size = content.byteLength;
+    const files = ['inbox/a.md', 'inbox/b.md', 'inbox/c.md', 'notes/local.md', 'twin1/d.md', 'twin2/d.md']
+      .map((path) => ({ path, size })).concat([{ path: 'inbox/empty.md', size: 0 }]);
+    const beforeLocalMove = vi.fn();
+    const { rcs, vault, index, state, drive } = await setup([], async () => {}, 'CUR', { localFiles: () => files, beforeLocalMove });
+    Object.assign(vault, {
+      readBinary: vi.fn(async () => content),
+      readText: vi.fn(async () => '# hello'),
+      isEmptyFolder: vi.fn((p: string) => p === 'inbox'),
+      remove: vi.fn(async () => {}),
+    });
+    let trackedAtRename = false;
+    vault.rename.mockImplementation(async () => { trackedAtRename = index.has('Archive/a.md'); });
+    Object.assign(drive, {
+      findByNames: vi.fn(async () => [
+        { id: 'A', name: 'a.md'.normalize('NFD'), mimeType: 'text/markdown', parents: ['ARCH'], md5Checksum: sum, headRevisionId: 'r1', size: String(size) },
+        { id: 'B', name: 'b.md', mimeType: 'text/markdown', parents: ['ARCH'], md5Checksum: 'different', size: String(size) },
+        { id: 'C1', name: 'c.md', mimeType: 'text/markdown', parents: ['ARCH'], md5Checksum: sum, size: String(size) },
+        { id: 'C2', name: 'c.md', mimeType: 'text/markdown', parents: ['REALROOT'], md5Checksum: sum, size: String(size) },
+        { id: 'D', name: 'd.md', mimeType: 'text/markdown', parents: ['ARCH'], md5Checksum: sum, size: String(size) },
+        { id: 'E', name: 'empty.md', mimeType: 'text/markdown', parents: ['ARCH'], md5Checksum: 'd41d8cd98f00b204e9800998ecf8427e', size: '0' },
+      ]),
+    });
+    drive.fileStatus.mockImplementation(async (id: string) =>
+      (id === 'ARCH' ? { gone: false, parents: ['REALROOT'], name: 'Archive' } : { gone: true }) as never);
+    const r = await rcs.repair();
+    expect(r.relinked).toBe(1);
+    expect(vault.rename).toHaveBeenCalledTimes(1);
+    expect(vault.rename).toHaveBeenCalledWith('inbox/a.md', 'Archive/a.md');
+    expect(trackedAtRename).toBe(true);
+    expect(beforeLocalMove).toHaveBeenCalledWith('Archive/a.md');
+    expect(index.get('Archive/a.md')).toMatchObject({ driveId: 'A', hydrated: true, md5Checksum: sum, headRevisionId: 'r1' });
+    expect(index.get('Archive/a.md')?.syncedHash).toBeTruthy();
+    expect(state.isSynced('Archive/a.md')).toBe(true);
+    expect(index.has('inbox/b.md')).toBe(false); // different content: left alone
+    expect(index.has('inbox/c.md')).toBe(false); // two identical copies: ambiguous, left alone
+    expect(index.has('Archive/d.md')).toBe(false); // two identical local copies: left alone
+    expect(index.has('Archive/empty.md')).toBe(false); // empty file: never matched
+  });
+
+  it('repair: more than 10 files to put back in place → only after confirmation', async () => {
+    const content = new TextEncoder().encode('x').buffer;
+    const { md5 } = await import('../util/md5');
+    const sum = md5(content);
+    const names = Array.from({ length: 11 }, (_, k) => `n${k}.md`);
+    const run = async (confirmRelink?: (n: number) => Promise<boolean>) => {
+      const { rcs, vault, drive } = await setup([], async () => {}, 'CUR', {
+        localFiles: () => names.map((n) => ({ path: `inbox/${n}`, size: 1 })), confirmRelink,
+      });
+      Object.assign(vault, { readBinary: vi.fn(async () => content) });
+      Object.assign(drive, {
+        findByNames: vi.fn(async () => names.map((n, k) => ({ id: `F${k}`, name: n, mimeType: 'image/png', parents: ['REALROOT'], md5Checksum: sum, size: '1' }))),
+      });
+      return { r: await rcs.repair(), vault };
+    };
+    expect((await run()).r.relinked).toBe(0);
+    expect((await run(async () => false)).r.relinked).toBe(0);
+    const ok = await run(async (n) => n === 11);
+    expect(ok.r.relinked).toBe(11);
+    expect(ok.vault.rename).toHaveBeenCalledWith('inbox/n0.md', 'n0.md');
   });
 });

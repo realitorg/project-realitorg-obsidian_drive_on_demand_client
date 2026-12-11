@@ -1,12 +1,17 @@
 import type { MirrorIndex } from '../mirror/mirror-index';
 import type { SelectiveSyncState } from './selective-sync-state';
 import { reindexPaths, untrackPaths } from '../mirror/reindex';
+import type { MirrorEntry } from '../mirror/mirror-index';
 import { MASS_DELETE_THRESHOLD, topLevel } from './delete-relay';
 import { isIgnored } from '../mirror/tree-mirror';
 import { toNfc } from '../util/nfc';
 import { isNetworkError } from '../util/network-error';
 import { localName } from '../drive/drive-client';
 import type { PersistAdapter } from '../auth/token-store';
+import { md5 } from '../util/md5';
+import { hashContent } from '../util/content-hash';
+import { isText } from '../mirror/hydrator';
+import { isConflictCopy } from './conflicts';
 
 interface RemoteDrive {
   getStartPageToken(): Promise<string>;
@@ -17,6 +22,19 @@ interface RemoteDrive {
     newStartPageToken?: string;
     nextPageToken?: string;
   }>;
+  /** Files (not folders, not trashed) whose name is one of `names`, wherever they are. */
+  findByNames?(names: string[]): Promise<RemoteFile[]>;
+}
+
+export interface RemoteFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  parents: string[];
+  md5Checksum?: string;
+  headRevisionId?: string;
+  modifiedTime?: string;
+  size?: string;
 }
 interface RemotePull {
   refreshFile(path: string): Promise<unknown>;
@@ -25,12 +43,17 @@ interface RemoteVault {
   rename(oldPath: string, newPath: string): Promise<void>;
   /** To the vault's `.trash`, never a permanent deletion. */
   trashToVault(path: string): Promise<void>;
+  isEmptyFolder?(path: string): boolean;
+  remove?(path: string): Promise<void>;
+  readBinary?(path: string): Promise<ArrayBuffer>;
+  readText?(path: string): Promise<string>;
 }
 
 export interface RepairResult {
   renamed: number;
   removed: number;
-  untracked: number;
+  /** Local files no longer tracked that are on the drive, identical, elsewhere: put back in place. */
+  relinked: number;
   failed: number;
 }
 
@@ -55,11 +78,20 @@ export interface RemoteChangeSyncOptions {
   /** More than MASS_DELETE_THRESHOLD items deleted on Drive: true if the user
    *  confirms. Absent: nothing is deleted locally. */
   confirmMassDelete?: (count: number) => Promise<boolean>;
+  /** Every file of the vault (NFC paths, sizes in bytes), to find the ones no longer tracked. */
+  localFiles?: () => { path: string; size: number }[];
+  /** More than MASS_DELETE_THRESHOLD local files to put back in place: true if the user
+   *  confirms. Absent: only up to the threshold. */
+  confirmRelink?: (count: number) => Promise<boolean>;
+  /** Called right before the plugin moves a local item to `newPath` to mirror the drive:
+   *  the vault rename event that follows must not be sent back to the drive. */
+  beforeLocalMove?: (newPath: string) => void;
 }
 
 /** Periodic full sweep: asks Drive "what changed?" (Changes API)
  *  and applies it LOCALLY, for files/folders already synced:
- *   - renamed / moved on Drive → renamed / moved locally (+ reindexing);
+ *   - renamed / moved on Drive → renamed / moved locally (+ reindexing), into
+ *     folders not synced yet too; moved out of the working root → like a deletion;
  *   - content modified → pulled;
  *   - deleted, trashed or no longer accessible → vault `.trash`, unless
  *     local changes were not pushed yet (the file is then only forgotten).
@@ -68,6 +100,8 @@ export interface RemoteChangeSyncOptions {
 export class RemoteChangeSync {
   private token: string | null = null;
   private rootMappingId?: string;
+  /** Drive folders met while walking up parents, for one pass (scan, reconcile, repair). */
+  private folders = new Map<string, { name?: string; parents: string[] } | null>();
 
   constructor(private opts: RemoteChangeSyncOptions) {}
 
@@ -93,6 +127,7 @@ export class RemoteChangeSync {
   }
 
   async scan(): Promise<void> {
+    this.folders.clear();
     if (!this.token) {
       // first pass: reference point "now" (no history to replay)
       await this.saveToken(await this.opts.drive.getStartPageToken());
@@ -173,22 +208,25 @@ export class RemoteChangeSync {
     const entry = this.opts.index.get(curPath);
     if (!entry) return;
 
-    const newPath = this.computeNewPath(curPath, c, entry.mimeType, rootMappingId, byId);
+    const newPath = await this.targetPath(curPath, c, entry.mimeType, rootMappingId, byId);
+    if (newPath === null) {
+      removed.push(curPath); // moved out of the working root: gone from the synced drive
+      return;
+    }
     if (newPath !== curPath && !isIgnored(newPath)) {
-      await this.opts.vault.rename(curPath, newPath); // renamed/moved on Drive → locally
-      await reindexPaths(this.opts.index, this.opts.state, curPath, newPath);
-      this.opts.onRename?.(curPath, newPath);
+      await this.moveLocal(curPath, newPath); // renamed/moved on Drive → locally
       if (!entry.isFolder) await this.opts.pull.refreshFile(newPath);
     } else if (!entry.isFolder) {
       await this.opts.pull.refreshFile(curPath); // content possibly modified
     }
   }
 
-  /** Items still tracked but absent from their folder on the drive (deleted when the
-   *  plugin did not yet propagate deletions, or while it was stopped:
-   *  no change will report them anymore). Checked one by one: gone → same rules
-   *  as a remote deletion; moved elsewhere → no longer tracked, local copy kept. */
+  /** Items still tracked but absent from their folder on the drive (deleted or moved when the
+   *  plugin did not see it: no change will report them anymore). Checked one by one:
+   *  gone or out of the working root → same rules as a remote deletion; moved elsewhere
+   *  in the drive → moved locally to the same place. */
   async reconcileOrphans(paths: string[]): Promise<void> {
+    this.folders.clear();
     const rootMappingId = await this.rootMapping();
     const gone: string[] = [];
     let changed = false;
@@ -196,14 +234,10 @@ export class RemoteChangeSync {
       const entry = this.opts.index.get(p);
       if (!entry) continue;
       const st = await this.opts.drive.fileStatus(entry.driveId);
-      if (st.gone) {
-        gone.push(p);
-        continue;
-      }
-      const parentPath = p.split('/').slice(0, -1).join('/');
-      const expected = parentPath ? this.opts.index.get(parentPath)?.driveId : rootMappingId;
-      if (expected && st.parents.includes(expected)) continue; // still there: list not up to date yet
-      await untrackPaths(this.opts.index, this.opts.state, p);
+      const target = st.gone ? null : await this.drivePath(this.nameOf(p, st.name, entry.mimeType), st.parents, rootMappingId, this.byId());
+      if (target === null) { gone.push(p); continue; }
+      if (target === p || isIgnored(target)) continue; // still there: list not up to date yet
+      await this.moveLocal(p, target);
       changed = true;
     }
     await this.applyRemovals(gone);
@@ -211,12 +245,14 @@ export class RemoteChangeSync {
   }
 
   /** Repair: checks EVERY tracked item against the drive, in one pass, without relying on the
-   *  changes feed. Deleted on the drive → vault `.trash` (same rules as a remote
-   *  deletion); renamed or moved → put back at the right path; moved out of the tracked
-   *  zone → no longer tracked, local copy kept. A failing item is counted and skipped. */
+   *  changes feed. Deleted on the drive or moved out of the working root → vault `.trash`
+   *  (same rules as a remote deletion); renamed or moved → put back at the right path.
+   *  Then puts back in place the local files no longer tracked that are on the drive,
+   *  identical, elsewhere (see relinkLocalFiles). A failing item is counted and skipped. */
   async repair(onProgress?: (done: number, total: number) => void): Promise<RepairResult> {
+    this.folders.clear();
     const rootMappingId = await this.rootMapping();
-    const result: RepairResult = { renamed: 0, removed: 0, untracked: 0, failed: 0 };
+    const result: RepairResult = { renamed: 0, removed: 0, relinked: 0, failed: 0 };
     const depth = (p: string) => p.split('/').length;
     // folders before their content: a folder put back in place takes its children along
     const ids = this.opts.index.paths().sort((a, b) => depth(a) - depth(b))
@@ -226,34 +262,16 @@ export class RemoteChangeSync {
     let done = 0;
     for (const id of ids) {
       onProgress?.(done++, ids.length);
-      const byId = new Map<string, string>();
-      for (const p of this.opts.index.paths()) {
-        const e = this.opts.index.get(p);
-        if (e) byId.set(e.driveId, p);
-      }
+      const byId = this.byId();
       const path = byId.get(id);
       if (!path || gone.some((g) => path === g || path.startsWith(`${g}/`))) continue;
       try {
         const st = await this.opts.drive.fileStatus(id);
-        if (st.gone) { gone.push(path); continue; }
-        const slash = path.lastIndexOf('/');
-        const localParent = slash < 0 ? '' : path.slice(0, slash);
-        const localParentId = localParent ? this.opts.index.get(localParent)?.driveId : rootMappingId;
-        const parentId = st.parents.find((pid) => pid === rootMappingId || byId.has(pid));
-        let newParent: string;
-        if (parentId !== undefined) newParent = parentId === rootMappingId ? '' : (byId.get(parentId) as string);
-        else if (localParentId && !st.parents.includes(localParentId)) {
-          await untrackPaths(this.opts.index, this.opts.state, path); // moved out of the tracked zone
-          result.untracked++;
-          continue;
-        } else newParent = localParent; // untracked local parent: only the name matters
         const mimeType = this.opts.index.get(path)?.mimeType ?? '';
-        const name = st.name ? localName(toNfc(st.name), mimeType) : path.slice(slash + 1);
-        const newPath = newParent ? `${newParent}/${name}` : name;
-        if (newPath !== path && !isIgnored(newPath)) {
-          await this.opts.vault.rename(path, newPath);
-          await reindexPaths(this.opts.index, this.opts.state, path, newPath);
-          this.opts.onRename?.(path, newPath);
+        const target = st.gone ? null : await this.drivePath(this.nameOf(path, st.name, mimeType), st.parents, rootMappingId, byId);
+        if (target === null) { gone.push(path); continue; }
+        if (target !== path && !isIgnored(target)) {
+          await this.moveLocal(path, target);
           result.renamed++;
         }
       } catch (e) {
@@ -266,8 +284,177 @@ export class RemoteChangeSync {
     const top = topLevel(gone);
     await this.applyRemovals(top);
     result.removed = top.length;
-    if (result.renamed + result.removed + result.untracked > 0) this.opts.onRemoteChanges?.();
+    try {
+      result.relinked = await this.relinkLocalFiles(rootMappingId);
+    } catch (e) {
+      if (isNetworkError(e) && !String(e).includes('timed out')) throw e;
+      console.error('[gdrive-fod] repair: relink skipped', e);
+      result.failed++;
+    }
+    if (result.renamed + result.removed + result.relinked > 0) this.opts.onRemoteChanges?.();
     return result;
+  }
+
+  /** Local files no longer tracked (moved on the drive while the plugin could not follow,
+   *  before 1.11.1) look "local only" and would be uploaded again as duplicates. A file of
+   *  the drive with the same name, size AND content (MD5), inside the working root and not
+   *  tracked yet, is the same file: the local copy goes to its place and is tracked again.
+   *  Left alone: empty files, different content, several identical copies on either side.
+   *  More than MASS_DELETE_THRESHOLD files: only after confirmation. */
+  private async relinkLocalFiles(rootMappingId: string): Promise<number> {
+    const { localFiles, drive, vault } = this.opts;
+    if (!localFiles || !drive.findByNames || !vault.readBinary) return 0;
+    const all = localFiles();
+    const loose = all.filter((f) => f.size > 0 && !this.opts.index.has(f.path) && !isIgnored(f.path) && !isConflictCopy(f.path));
+    if (loose.length === 0) return 0;
+    const baseName = (p: string) => p.slice(p.lastIndexOf('/') + 1);
+    const names = new Set<string>();
+    for (const f of loose) {
+      const n = baseName(f.path);
+      names.add(n);
+      names.add(n.normalize('NFD')); // the drive often keeps macOS (NFD) names
+    }
+    const byName = new Map<string, RemoteFile[]>();
+    for (const f of await drive.findByNames([...names])) {
+      const k = toNfc(f.name);
+      byName.set(k, [...(byName.get(k) ?? []), f]);
+    }
+
+    // 1. local fingerprints, only for files with a remote file of the same name and size
+    const sums = new Map<string, string>(); // path → md5
+    for (const f of loose) {
+      const sameSize = (byName.get(baseName(f.path)) ?? []).some((r) => r.md5Checksum && Number(r.size) === f.size);
+      if (!sameSize) continue;
+      try {
+        sums.set(f.path, md5(await vault.readBinary(f.path)));
+      } catch (e) {
+        console.error('[gdrive-fod] repair: relink skipped', f.path, e);
+      }
+    }
+    const localTwins = new Map<string, number>(); // name + md5 → count
+    for (const [path, sum] of sums) localTwins.set(`${baseName(path)}\u0000${sum}`, (localTwins.get(`${baseName(path)}\u0000${sum}`) ?? 0) + 1);
+
+    // 2. plan: exactly one identical drive file inside the root, not tracked yet
+    const byId = this.byId();
+    const taken = new Set(all.map((f) => f.path));
+    const plan: { path: string; file: RemoteFile; target: string; sum: string }[] = [];
+    for (const [path, sum] of sums) {
+      if (localTwins.get(`${baseName(path)}\u0000${sum}`) !== 1) continue;
+      const same = (byName.get(baseName(path)) ?? []).filter((r) => r.md5Checksum === sum && !byId.has(r.id));
+      const placed: { file: RemoteFile; target: string }[] = [];
+      for (const file of same) {
+        const target = await this.drivePath(baseName(path), file.parents, rootMappingId, byId);
+        if (target !== null && !isIgnored(target)) placed.push({ file, target });
+      }
+      if (placed.length !== 1) continue;
+      const { file, target } = placed[0];
+      if (target !== path && taken.has(target)) continue; // never overwrite
+      plan.push({ path, file, target, sum });
+    }
+    if (plan.length === 0) return 0;
+    if (plan.length > MASS_DELETE_THRESHOLD && !((await this.opts.confirmRelink?.(plan.length)) ?? false)) return 0;
+
+    // 3. apply
+    let relinked = 0;
+    for (const { path, file, target, sum } of plan) {
+      try {
+        const entry: MirrorEntry = {
+          driveId: file.id, mimeType: file.mimeType, isFolder: false, hydrated: true, pinned: true,
+          headRevisionId: file.headRevisionId, modifiedTime: file.modifiedTime, md5Checksum: sum,
+        };
+        if (isText(file.mimeType, target) && vault.readText) entry.syncedHash = hashContent(await vault.readText(path));
+        // tracked BEFORE the local move: the rename event must not upload it again
+        await this.opts.index.set(target, entry);
+        await this.opts.state.setFileSynced(target, true);
+        if (target !== path) {
+          this.opts.beforeLocalMove?.(target);
+          try {
+            await vault.rename(path, target);
+          } catch (e) {
+            await untrackPaths(this.opts.index, this.opts.state, target);
+            throw e;
+          }
+          await this.pruneEmptyParents(path);
+          this.opts.onRename?.(path, target);
+        }
+        relinked++;
+      } catch (e) {
+        if (isNetworkError(e) && !String(e).includes('timed out')) throw e;
+        console.error('[gdrive-fod] repair: relink skipped', path, e);
+      }
+    }
+    return relinked;
+  }
+
+  private byId(): Map<string, string> {
+    const byId = new Map<string, string>(); // driveId → local path (files AND folders)
+    for (const p of this.opts.index.paths()) {
+      const e = this.opts.index.get(p);
+      if (e) byId.set(e.driveId, p);
+    }
+    return byId;
+  }
+
+  /** Local name of an item from its drive name (Google Docs get `.md`), or its current local name. */
+  private nameOf(path: string, driveName: string | undefined, mimeType: string): string {
+    return driveName ? localName(toNfc(driveName), mimeType) : path.slice(path.lastIndexOf('/') + 1);
+  }
+
+  /** Local path matching a drive item: its name under its parents, walked up to the working
+   *  root (stops early at a tracked folder). null: outside the working root, or a parent is
+   *  no longer reachable. */
+  private async drivePath(
+    name: string,
+    parents: string[],
+    rootMappingId: string,
+    byId: Map<string, string>,
+  ): Promise<string | null> {
+    const segments = [name];
+    let parent: string | undefined = parents[0];
+    for (let hops = 0; parent && hops < 64; hops++) {
+      if (parent === rootMappingId) return segments.reverse().join('/');
+      const known = byId.get(parent);
+      if (known !== undefined && this.opts.index.get(known)?.isFolder) return [known, ...segments.reverse()].join('/');
+      let folder = this.folders.get(parent);
+      if (folder === undefined) {
+        const st = await this.opts.drive.fileStatus(parent);
+        folder = st.gone ? null : { name: st.name, parents: st.parents };
+        this.folders.set(parent, folder);
+      }
+      if (!folder?.name) return null;
+      segments.push(toNfc(folder.name));
+      parent = folder.parents[0];
+    }
+    return null;
+  }
+
+  /** Mirrors a drive move locally. Reindexed BEFORE the vault rename: the rename event then
+   *  finds the item already tracked at its new path and does not send it back to the drive. */
+  private async moveLocal(from: string, to: string): Promise<void> {
+    await reindexPaths(this.opts.index, this.opts.state, from, to);
+    this.opts.beforeLocalMove?.(to);
+    try {
+      await this.opts.vault.rename(from, to);
+    } catch (e) {
+      await reindexPaths(this.opts.index, this.opts.state, to, from);
+      throw e;
+    }
+    await this.pruneEmptyParents(from);
+    this.opts.onRename?.(from, to);
+  }
+
+  /** Removes the local folders left empty by a move, as long as they are not tracked folders. */
+  private async pruneEmptyParents(path: string): Promise<void> {
+    const vault = this.opts.vault;
+    if (!vault.isEmptyFolder || !vault.remove) return;
+    const parts = path.split('/');
+    parts.pop();
+    while (parts.length > 0) {
+      const dir = parts.join('/');
+      if (this.opts.index.has(dir) || !vault.isEmptyFolder(dir)) break;
+      await vault.remove(dir);
+      parts.pop();
+    }
   }
 
   private async applyRemovals(paths: string[]): Promise<void> {
@@ -292,25 +479,21 @@ export class RemoteChangeSync {
     return byId.get(parentId);
   }
 
-  /** Expected local path based on the current Drive name + parent of the changed file. */
-  private computeNewPath(
+  /** Expected local path from the current drive name + parent of the changed item;
+   *  null when it left the working root. */
+  private async targetPath(
     curPath: string,
     c: { name?: string; parents?: string[] },
     mimeType: string,
     rootMappingId: string,
     byId: Map<string, string>,
-  ): string {
-    const newName = c.name ? localName(toNfc(c.name), mimeType) : undefined;
-    if (!newName) return curPath;
-    const parentId = c.parents?.[0];
-    let parentPath: string | undefined;
-    if (parentId === rootMappingId) parentPath = '';
-    else if (parentId) parentPath = byId.get(parentId); // tracked folder
-    if (parentPath === undefined) {
-      // unknown Drive parent (moved out of the tracked zone): only apply the name, same folder
+  ): Promise<string | null> {
+    if (!c.name) return curPath;
+    const name = localName(toNfc(c.name), mimeType);
+    if (!c.parents?.length) {
       const dir = curPath.split('/').slice(0, -1).join('/');
-      return dir ? `${dir}/${newName}` : newName;
+      return dir ? `${dir}/${name}` : name; // parent unknown: only the name changes
     }
-    return parentPath ? `${parentPath}/${newName}` : newName;
+    return this.drivePath(name, c.parents, rootMappingId, byId);
   }
 }

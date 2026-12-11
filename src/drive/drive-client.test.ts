@@ -281,3 +281,17 @@ describe('DriveClient.createDriveFolder', () => {
     expect(call.body).toContain('"parents":["PARENT"]');
   });
 });
+
+describe('DriveClient.findByNames', () => {
+  it('escapes quotes, batches 30 names per query, returns parents', async () => {
+    const http = vi.fn(async () => res(200, { files: [{ id: '1', name: "l'été.md", mimeType: 'text/markdown', parents: ['P'] }] })) as unknown as HttpFn;
+    const c = new DriveClient(http, token);
+    const names = ["l'été.md", ...Array.from({ length: 30 }, (_, i) => `n${i}.md`)];
+    const out = await c.findByNames(names);
+    expect(vi.mocked(http).mock.calls).toHaveLength(2);
+    const q = decodeURIComponent(vi.mocked(http).mock.calls[0][0].url);
+    expect(q).toContain("name = 'l\\'été.md'");
+    expect(q).toContain("mimeType != 'application/vnd.google-apps.folder'");
+    expect(out[0].parents).toEqual(['P']);
+  });
+});
