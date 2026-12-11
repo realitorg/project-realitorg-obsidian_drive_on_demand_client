@@ -300,6 +300,13 @@ export default class GoogleDriveFodPlugin extends Plugin {
     // Full sweep (~60 s): applies locally the renames / moves / content
     // done on Drive for ALL synced files; and materializes NEW files
     // that appeared in a fully synced folder (full-sync).
+    this.afterDisconnect = async () => {
+      await model.clear();
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+        const v = leaf.view;
+        if (v instanceof DriveTreeView) await v.onDisconnected();
+      }
+    };
     const refreshPanels = (): void => {
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
         const v = leaf.view;
@@ -767,8 +774,9 @@ export default class GoogleDriveFodPlugin extends Plugin {
   }
 
   /** Disconnects the account (forgets the refresh token). */
-  disconnect(): Promise<void> {
-    return this.auth.disconnect();
+  async disconnect(): Promise<void> {
+    await this.auth.disconnect();
+    await this.afterDisconnect();
   }
 
   /** Starts the Google OAuth connection (opens the browser). */
@@ -814,6 +822,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
     await this.byoStore.set(creds);
     this.byoConfig = await this.byoStore.get();
     await this.auth.disconnect();
+    await this.afterDisconnect();
   }
 
   /** Switches back to the built-in client (forgets the BYO credentials + the session). */
@@ -821,6 +830,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
     await this.byoStore.clear();
     this.byoConfig = null;
     await this.auth.disconnect();
+    await this.afterDisconnect();
   }
 
 
@@ -847,6 +857,8 @@ export default class GoogleDriveFodPlugin extends Plugin {
   }
 
   private checking = false;
+  /** Clears what the panels show of the account (set in onload). */
+  private afterDisconnect: () => Promise<void> = async () => undefined;
 
   /** Activity window: every long operation, and the manual check. */
   openActivity(): void {

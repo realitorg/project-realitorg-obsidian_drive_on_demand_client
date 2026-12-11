@@ -60,6 +60,14 @@ export class DriveTreeModel {
     await this.adapter.save({ ...d });
   }
 
+  /** Forgets every listed folder (sign-out): nothing of the account stays on screen. */
+  async clear(): Promise<void> {
+    this.cache.clear();
+    this.stale.clear();
+    this.expanded.clear();
+    await this.persist();
+  }
+
   isOffline(): boolean {
     return this.offline;
   }

@@ -40,6 +40,19 @@ const folder = (id: string, name: string) => ({ id, name, mimeType: 'application
 const file = (id: string, name: string) => ({ id, name, mimeType: 'text/markdown', modifiedTime: 't' });
 
 describe('DriveTreeModel', () => {
+  it('clear (sign-out): cache emptied, persisted too, and nothing shown when not connected', async () => {
+    const { drive } = driveWith({ root: [file('f1', 'a.md')] });
+    const { a, raw } = memAdapter();
+    const m = new DriveTreeModel(drive, a);
+    await m.loadChildren('root', '');
+    await m.clear();
+    expect(m.cachedChildren('root', '')).toBeUndefined();
+    expect(raw.folders).toEqual({});
+    const signedOut = new DriveTreeModel(driveOffline('auth'), a);
+    await signedOut.load();
+    await expect(signedOut.loadChildren('root', '')).rejects.toThrow('NEED_INTERACTIVE_AUTH');
+  });
+
   it('cachedChildren: children from the cache without a Drive call, undefined if never listed', async () => {
     const { drive, http } = driveWith({ root: [folder('A', 'Docs'), file('f1', 'a.md')] });
     const m = new DriveTreeModel(drive);

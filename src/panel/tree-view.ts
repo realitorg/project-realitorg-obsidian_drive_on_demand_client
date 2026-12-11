@@ -185,6 +185,13 @@ export class DriveTreeView extends ItemView {
    *  offline fallback). The connection STATE is shown only in the status bar.
    *  Invalidates ALL the cache (not only the root): the render only descends into
    *  the expanded folders, so the real cost is one Drive call per open folder. */
+  /** Signed out: the drive tree and the account email disappear, the panel shows how to connect. */
+  async onDisconnected(): Promise<void> {
+    this.accountEmail = undefined;
+    this.updateTitle();
+    if (this.treeEl) await this.render();
+  }
+
   /** Changes arrived from Drive (rename, move, addition, deletion). */
   onRemoteChanges(): Promise<void> {
     return this.revalidate();
