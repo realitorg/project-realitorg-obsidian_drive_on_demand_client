@@ -44,7 +44,7 @@ Removing the plugin and its folder deletes this data.
 
 ## Former sign-in service
 
-Before version 1.11.0, sign-in went through a Real-IT service that exchanged and renewed
+Before version 1.11.0, sign-in went through a Real-IT.org service that exchanged and renewed
 tokens, without ever receiving file contents. It is shut down; connections made through it
 must be renewed once from the plugin settings.
 

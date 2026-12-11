@@ -1,9 +1,9 @@
 {
   "name": "obsidian-drive-on-demand",
-  "version": "1.12.0",
+  "version": "1.12.1",
   "private": true,
   "description": "Browse, sync and edit your Google Drive files on demand, with selective offline and automatic two-way sync. Works on mobile.",
-  "author": "Real-IT (Loïc Bertrand)",
+  "author": "Real-IT.org",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
