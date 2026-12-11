@@ -460,3 +460,92 @@
   gap: var(--size-4-2);
   margin-top: var(--size-4-3);
 }
+
+/* Settings, not connected: the sign-in steps above the Connect button */
+.setting-item.dod-connect {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--size-4-3);
+}
+
+.setting-item.dod-connect .setting-item-control {
+  justify-content: flex-end;
+}
+
+.dod-guide {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  margin: var(--size-4-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dod-guide-step {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: start;
+  gap: var(--size-4-3);
+  padding: var(--size-4-3);
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+}
+
+.dod-guide-step.is-warning {
+  background: rgba(var(--color-orange-rgb), 0.1);
+  border-color: rgba(var(--color-orange-rgb), 0.4);
+}
+
+.dod-guide-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6em;
+  height: 1.6em;
+  color: var(--text-on-accent);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  background: var(--interactive-accent);
+  border-radius: 50%;
+}
+
+.dod-guide-step.is-warning .dod-guide-badge {
+  background: var(--color-orange);
+}
+
+.dod-guide-icon {
+  display: flex;
+  padding-top: 2px;
+  color: var(--text-muted);
+}
+
+.dod-guide-step.is-warning .dod-guide-icon {
+  color: var(--color-orange);
+}
+
+.dod-guide-title {
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
+}
+
+.dod-guide-body {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: 1.45;
+}
+
+/* "Learn more": why sign-in works this way */
+.dod-why-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  padding-left: 1.2em;
+  line-height: 1.45;
+}
+
+.dod-why-link {
+  display: inline-block;
+  margin-top: var(--size-4-2);
+}

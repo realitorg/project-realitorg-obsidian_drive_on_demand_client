@@ -23,7 +23,7 @@ describe('ByoCredentialsStore', () => {
     expect(raw.clientSecret).not.toBe('sec');
   });
 
-  it('clear() removes the credentials → back to broker mode', async () => {
+  it('clear() removes the credentials → back to the built-in client', async () => {
     const store = new ByoCredentialsStore(ad().a);
     await store.set({ clientId: 'cid', clientSecret: 'sec' });
     await store.clear();

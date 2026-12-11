@@ -8,9 +8,8 @@ The plugin is published by **Real-IT.org (Loïc Bertrand)**, France.
 ## Summary
 
 - The plugin runs **on your device** inside Obsidian.
-- **Everything happens between your device and Google.** Your notes and files are
-  **never sent to a server of ours**, and since 1.11.0 neither are your Google tokens
-  (see the exceptions below).
+- **Everything happens between your device and Google.** Your notes, your files and
+  your Google tokens are **never sent to a server of ours.**
 - No telemetry, no analytics, no advertising. We do **not** sell or share any data.
 
 ## Google user data the plugin accesses
@@ -43,17 +42,11 @@ In the plugin's data file (`data.json`), on your device only:
 
 Removing the plugin and its folder deletes this data.
 
-## Real-IT sign-in service
+## Former sign-in service
 
-A Real-IT service (`obsidian-drive-on-demand-server.real-it.org`) is still used in two cases,
-and never receives file contents:
-
-- **Connections made before 1.11.0** keep renewing their access through it (it holds the
-  former client secret and returns a short-lived access token) until you reconnect.
-- **Advanced mode with your own Google Cloud project**: its page only redirects the
-  one-time sign-in code back to Obsidian; it does not exchange it and never sees your secret.
-
-Its logs keep timestamps, endpoint and status only, without token values.
+Before version 1.11.0, sign-in went through a Real-IT service that exchanged and renewed
+tokens, without ever receiving file contents. It is shut down; connections made through it
+must be renewed once from the plugin settings.
 
 ## Your rights (GDPR)
 

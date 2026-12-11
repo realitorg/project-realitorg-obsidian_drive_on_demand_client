@@ -13,7 +13,6 @@ function fakePlugin(options: { connected?: boolean; byo?: { clientId: string; cl
     isConnected: async () => options.connected ?? false,
     accountEmail: async () => 'me@example.com',
     getByoConfig: () => options.byo ?? null,
-    byoRedirectUri: () => 'https://example/callback-byo',
     getWorkingRootName: () => null,
     isAutoUpload: () => true,
     setAutoUpload: async () => {},

@@ -1,17 +1,14 @@
 # Advanced setup — use your own Google credentials (BYO)
 
-By default, *Drive on Demand* signs you in through the managed Real-IT
-authentication service. That service is capped at **100 total users** until
-Google finishes verifying it, and in that mode Google also expires the sign-in
-every 7 days.
+By default, *Drive on Demand* signs you in with its own Google client. Until
+Google verifies it, that client is capped at **100 users in total**.
 
-You can lift both limits by connecting the plugin to **your own Google Cloud
+You can lift that cap by connecting the plugin to **your own Google Cloud
 project**. It takes ~10 minutes, once. After that:
 
 - **No 100-user cap** (it's your project, only you use it).
 - **No weekly re-login** (once you publish your project — see step 3).
-- Your Google **client secret stays on your device** — it never passes through
-  the Real-IT broker (the broker only bounces the sign-in redirect).
+- Sign-in works exactly the same way, on your device, with no server involved.
 
 > This is the same pattern used by tools like rclone. You stay fully independent.
 
@@ -48,22 +45,19 @@ A Google account. Everything below is free.
 ## Step 4 — Create the OAuth client
 
 1. **APIs & Services → Credentials → Create credentials → OAuth client ID**.
-2. Application type: **Web application**.
-3. Under **Authorized redirect URIs**, click **Add URI** and paste **exactly**:
-
-   ```
-   https://obsidian-drive-on-demand-server.real-it.org/callback-byo
-   ```
-
-4. **Create**. Google shows your **Client ID** and **Client secret** — keep this
+2. Application type: **Desktop app**. Give it any name.
+3. **Create**. Google shows your **Client ID** and **Client secret** — keep this
    dialog open (or copy both somewhere safe).
+
+No redirect URI to configure: a "Desktop app" client accepts the local address
+the plugin uses.
 
 ## Step 5 — Enter them in Obsidian
 
 1. Obsidian → **Settings → Drive on Demand → Advanced — use my own Google
    credentials**.
 2. Paste your **Client ID** and **Client secret** → **Save and enable**.
-3. Click **Connect my account** and complete the Google sign-in.
+3. Click **Connect my account** and follow the steps shown in the settings.
 
 Done — you're now running on your own project, with no user cap.
 
@@ -71,10 +65,7 @@ Done — you're now running on your own project, with no user cap.
 
 ## Notes
 
-- The redirect URI must match **character for character**, including
-  `/callback-byo`. A mismatch causes a `redirect_uri_mismatch` error.
-- To go back to the managed service, use **Back to managed mode** in the same
-  settings section.
+- To go back to the built-in client, choose **Default** as connection mode.
 - Your client secret is stored locally in the plugin's `data.json` (lightly
   obfuscated, not encrypted). Treat it like any credential on your device.
 - The plugin requests the full Google Drive scope, which is what makes the

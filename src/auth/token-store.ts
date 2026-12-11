@@ -6,7 +6,7 @@ export interface PersistAdapter {
 
 const KEY = 'rt';
 /** Which OAuth client issued the refresh token: 'device' = refreshed directly with Google;
- *  absent = legacy token of the web client, refreshed through the broker. */
+ *  absent = token of the former sign-in server, which can no longer be refreshed. */
 const ISSUER_KEY = 'issuer';
 export type TokenIssuer = 'device';
 

@@ -54,8 +54,7 @@ async function postForm(http: HttpFn, params: Record<string, string>): Promise<G
   return j;
 }
 
-/** Exchanges the authorization code for a set of tokens (BYO mode: the
- *  user's credentials, direct exchange with Google — the broker only bounced the code). */
+/** Exchanges the authorization code for a set of tokens, directly with Google. */
 export async function exchangeCodeForTokens(
   http: HttpFn,
   code: string,
@@ -77,8 +76,7 @@ export async function exchangeCodeForTokens(
   };
 }
 
-/** Refreshes an access token (BYO mode: direct call to Google with the
- *  user's credentials, without going through the Real-IT broker). */
+/** Refreshes an access token directly with Google. */
 export async function refreshAccessToken(
   http: HttpFn,
   refreshToken: string,

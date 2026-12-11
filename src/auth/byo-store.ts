@@ -12,7 +12,7 @@ function deobfuscate(s: string): string {
 }
 
 /** OAuth "BYO" (Bring Your Own) credentials: the user's own Google Cloud project.
- *  When present => the plugin authenticates directly with Google, without the Real-IT broker
+ *  When present => the plugin authenticates directly with Google, with the user's own client
  *  (no 100-user cap, no CASA audit, no 7-day expiry). */
 export class ByoCredentialsStore {
   constructor(private adapter: PersistAdapter) {}

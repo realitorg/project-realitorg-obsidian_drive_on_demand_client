@@ -4,6 +4,7 @@ import { CancelToken, isCancelledError } from './util/cancel-token';
 import type GoogleDriveFodPlugin from './main';
 import { t } from './i18n';
 import { confirmModal } from './panel/confirm-modal';
+import { renderSignInSteps, WhySignInModal } from './panel/sign-in-guide';
 
 type Mode = 'default' | 'self-hosted';
 
@@ -146,22 +147,11 @@ export class DriveOnDemandSettingTab extends PluginSettingTab {
         },
       },
       {
-        name: t('settings.byoRedirectLabel'),
-        desc: t('settings.byoRedirectDesc'),
-        visible: () => this.chosenMode === 'self-hosted',
-        build: (setting) => {
-          setting.setDesc(`${t('settings.selfHostedDesc')} ${t('settings.byoRedirectDesc')}`);
-          setting.addText((text) => {
-            text.setValue(this.plugin.byoRedirectUri());
-            text.inputEl.readOnly = true;
-            text.inputEl.addClass('gdrive-fod-input-full');
-          });
-        },
-      },
-      {
         name: t('settings.byoClientId'),
+        desc: t('settings.selfHostedDesc'),
         visible: () => this.chosenMode === 'self-hosted',
         build: (setting) => {
+          setting.setDesc(t('settings.selfHostedDesc'));
           setting.addText((text) =>
             text.setValue(this.enteredClientId).onChange((v) => {
               this.enteredClientId = v;
@@ -298,12 +288,18 @@ export class DriveOnDemandSettingTab extends PluginSettingTab {
 
   private buildAccount(setting: Setting): void {
     if (!this.connected) {
-      setting.setDesc(t('settings.accountNotConnected')).addButton((b) =>
-        b.setButtonText(t('settings.connect')).setCta().onClick(() => {
-          this.plugin.startAuth();
-          new Notice(t('settings.connectStarted'));
-        }),
-      );
+      // Steps shown before connecting: the Google warning and the pasted address must not surprise.
+      setting.settingEl.addClass('dod-connect');
+      setting.setDesc(t('settings.connectIntro'));
+      renderSignInSteps(setting.infoEl);
+      setting
+        .addButton((b) => b.setButtonText(t('settings.learnMore')).onClick(() => new WhySignInModal(this.app).open()))
+        .addButton((b) =>
+          b.setButtonText(t('settings.connect')).setCta().onClick(() => {
+            this.plugin.startAuth();
+            new Notice(t('settings.connectStarted'));
+          }),
+        );
       return;
     }
     setting
