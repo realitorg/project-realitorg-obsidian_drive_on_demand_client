@@ -178,10 +178,13 @@ export class DriveOnDemandSettingTab extends PluginSettingTab {
         name: t('settings.syncNowName'),
         desc: t('settings.syncNowDesc'),
         visible: () => this.connected,
-        build: (setting) =>
-          this.buildLongAction(setting, t('settings.syncNow'), async (onProgress, token) => {
-            return this.plugin.syncNow(onProgress, token);
-          }),
+        build: (setting) => {
+          setting.addButton((b) => b.setButtonText(t('settings.openActivity')).onClick(() => this.plugin.openActivity()));
+          setting.addButton((b) => b.setButtonText(t('settings.syncNow')).setCta().onClick(() => {
+            this.plugin.openActivity();
+            void this.plugin.syncNow().catch(() => undefined);
+          }));
+        },
       },
       {
         name: t('settings.autoUploadName'),

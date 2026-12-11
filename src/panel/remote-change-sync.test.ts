@@ -319,7 +319,7 @@ describe('RemoteChangeSync', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const r = await rcs.repair();
     spy.mockRestore();
-    expect(r).toEqual({ renamed: 1, removed: 2, relinked: 0, failed: 1 });
+    expect(r).toEqual({ renamed: 1, removed: 2, relinked: 0, relinkPending: 0, removalPending: 0, failed: 1 });
     expect(vault.rename).toHaveBeenCalledWith('dir/old.md', 'dir/new.md');
     expect(vault.trashToVault).toHaveBeenCalledWith('dir/gone.md');
     expect(vault.trashToVault).toHaveBeenCalledWith('dir/out.md');
@@ -399,25 +399,42 @@ describe('RemoteChangeSync', () => {
     expect(index.has('Archive/empty.md')).toBe(false); // empty file: never matched
   });
 
-  it('repair: more than 10 files to put back in place → only after confirmation', async () => {
+  it('repair: more than 10 files to put back in place → left pending until approved', async () => {
     const content = new TextEncoder().encode('x').buffer;
     const { md5 } = await import('../util/md5');
     const sum = md5(content);
     const names = Array.from({ length: 11 }, (_, k) => `n${k}.md`);
-    const run = async (confirmRelink?: (n: number) => Promise<boolean>) => {
+    const run = async (approve: boolean) => {
       const { rcs, vault, drive } = await setup([], async () => {}, 'CUR', {
-        localFiles: () => names.map((n) => ({ path: `inbox/${n}`, size: 1 })), confirmRelink,
+        localFiles: () => names.map((n) => ({ path: `inbox/${n}`, size: 1 })),
       });
       Object.assign(vault, { readBinary: vi.fn(async () => content) });
       Object.assign(drive, {
         findByNames: vi.fn(async () => names.map((n, k) => ({ id: `F${k}`, name: n, mimeType: 'image/png', parents: ['REALROOT'], md5Checksum: sum, size: '1' }))),
       });
-      return { r: await rcs.repair(), vault };
+      const r = await rcs.repair();
+      return { r, vault, approved: approve ? await rcs.relink() : undefined };
     };
-    expect((await run()).r.relinked).toBe(0);
-    expect((await run(async () => false)).r.relinked).toBe(0);
-    const ok = await run(async (n) => n === 11);
-    expect(ok.r.relinked).toBe(11);
+    const later = await run(false);
+    expect(later.r).toMatchObject({ relinked: 0, relinkPending: 11 });
+    expect(later.vault.rename).not.toHaveBeenCalled();
+    const ok = await run(true);
+    expect(ok.approved?.relinked).toBe(11);
     expect(ok.vault.rename).toHaveBeenCalledWith('inbox/n0.md', 'n0.md');
+  });
+
+  it('repair: more than 10 items gone from the drive → nothing trashed until approved, no dialog', async () => {
+    const ids = Array.from({ length: 11 }, (_, k) => `GONE${k}`);
+    const confirmMassDelete = vi.fn(async () => true);
+    const { rcs, vault, index } = await setup([], async (i, s) => {
+      for (const id of ids) { await i.set(`${id}.md`, fileEntry(id)); await s.setFileSynced(`${id}.md`, true); }
+    }, 'CUR', { confirmMassDelete });
+    const r = await rcs.repair();
+    expect(r).toMatchObject({ removed: 0, removalPending: 11 });
+    expect(confirmMassDelete).not.toHaveBeenCalled();
+    expect(vault.trashToVault).not.toHaveBeenCalled();
+    expect(await rcs.trashPending()).toBe(11);
+    expect(vault.trashToVault).toHaveBeenCalledTimes(11);
+    expect(index.paths()).toEqual([]);
   });
 });

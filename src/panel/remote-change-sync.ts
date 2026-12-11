@@ -6,6 +6,7 @@ import { MASS_DELETE_THRESHOLD, topLevel } from './delete-relay';
 import { isIgnored } from '../mirror/tree-mirror';
 import { toNfc } from '../util/nfc';
 import { isNetworkError } from '../util/network-error';
+import { errorText } from '../util/error-text';
 import { localName } from '../drive/drive-client';
 import type { PersistAdapter } from '../auth/token-store';
 import { md5 } from '../util/md5';
@@ -47,6 +48,7 @@ interface RemoteVault {
   remove?(path: string): Promise<void>;
   readBinary?(path: string): Promise<ArrayBuffer>;
   readText?(path: string): Promise<string>;
+  exists?(path: string): Promise<boolean>;
 }
 
 export interface RepairResult {
@@ -54,7 +56,18 @@ export interface RepairResult {
   removed: number;
   /** Local files no longer tracked that are on the drive, identical, elsewhere: put back in place. */
   relinked: number;
+  /** More than MASS_DELETE_THRESHOLD such files: left for the user to approve (see relink). */
+  relinkPending: number;
+  /** More than MASS_DELETE_THRESHOLD items gone from the drive: left for the user to approve
+   *  (see trashPending), never a dialog in the middle of a check. */
+  removalPending: number;
   failed: number;
+}
+
+export interface RepairOptions {
+  onProgress?: (done: number, total: number, current?: string) => void;
+  /** An item could not be handled: shown to the user with the reason. */
+  onIssue?: (path: string, reason: string) => void;
 }
 
 export interface RemoteChangeSyncOptions {
@@ -80,9 +93,6 @@ export interface RemoteChangeSyncOptions {
   confirmMassDelete?: (count: number) => Promise<boolean>;
   /** Every file of the vault (NFC paths, sizes in bytes), to find the ones no longer tracked. */
   localFiles?: () => { path: string; size: number }[];
-  /** More than MASS_DELETE_THRESHOLD local files to put back in place: true if the user
-   *  confirms. Absent: only up to the threshold. */
-  confirmRelink?: (count: number) => Promise<boolean>;
   /** Called right before the plugin moves a local item to `newPath` to mirror the drive:
    *  the vault rename event that follows must not be sent back to the drive. */
   beforeLocalMove?: (newPath: string) => void;
@@ -102,6 +112,7 @@ export class RemoteChangeSync {
   private rootMappingId?: string;
   /** Drive folders met while walking up parents, for one pass (scan, reconcile, repair). */
   private folders = new Map<string, { name?: string; parents: string[] } | null>();
+  private pendingRemovals: string[] = [];
 
   constructor(private opts: RemoteChangeSyncOptions) {}
 
@@ -249,10 +260,11 @@ export class RemoteChangeSync {
    *  (same rules as a remote deletion); renamed or moved → put back at the right path.
    *  Then puts back in place the local files no longer tracked that are on the drive,
    *  identical, elsewhere (see relinkLocalFiles). A failing item is counted and skipped. */
-  async repair(onProgress?: (done: number, total: number) => void): Promise<RepairResult> {
+  async repair(opts: RepairOptions = {}): Promise<RepairResult> {
     this.folders.clear();
+    const { onProgress, onIssue } = opts;
     const rootMappingId = await this.rootMapping();
-    const result: RepairResult = { renamed: 0, removed: 0, relinked: 0, failed: 0 };
+    const result: RepairResult = { renamed: 0, removed: 0, relinked: 0, relinkPending: 0, removalPending: 0, failed: 0 };
     const depth = (p: string) => p.split('/').length;
     // folders before their content: a folder put back in place takes its children along
     const ids = this.opts.index.paths().sort((a, b) => depth(a) - depth(b))
@@ -261,9 +273,9 @@ export class RemoteChangeSync {
     const gone: string[] = [];
     let done = 0;
     for (const id of ids) {
-      onProgress?.(done++, ids.length);
       const byId = this.byId();
       const path = byId.get(id);
+      onProgress?.(done++, ids.length, path);
       if (!path || gone.some((g) => path === g || path.startsWith(`${g}/`))) continue;
       try {
         const st = await this.opts.drive.fileStatus(id);
@@ -277,22 +289,53 @@ export class RemoteChangeSync {
       } catch (e) {
         if (isNetworkError(e) && !String(e).includes('timed out')) throw e;
         console.error('[gdrive-fod] repair: item skipped', path, e);
+        onIssue?.(path, errorText(e));
         result.failed++;
       }
     }
     onProgress?.(ids.length, ids.length);
     const top = topLevel(gone);
-    await this.applyRemovals(top);
-    result.removed = top.length;
+    if (top.length > MASS_DELETE_THRESHOLD) {
+      this.pendingRemovals = top;
+      result.removalPending = top.length;
+    } else {
+      await this.applyRemovals(top);
+      result.removed = top.length;
+    }
     try {
-      result.relinked = await this.relinkLocalFiles(rootMappingId);
+      const r = await this.relinkLocalFiles(rootMappingId, false, onIssue);
+      result.relinked = r.relinked;
+      result.relinkPending = r.pending;
+      result.failed += r.failed;
     } catch (e) {
       if (isNetworkError(e) && !String(e).includes('timed out')) throw e;
       console.error('[gdrive-fod] repair: relink skipped', e);
+      onIssue?.('', errorText(e));
       result.failed++;
     }
     if (result.renamed + result.removed + result.relinked > 0) this.opts.onRemoteChanges?.();
     return result;
+  }
+
+  /** Items gone from the drive found by the last repair, approved by the user: vault `.trash`
+   *  (unpushed edits kept, only forgotten). */
+  async trashPending(): Promise<number> {
+    const paths = this.pendingRemovals;
+    this.pendingRemovals = [];
+    for (const p of paths) {
+      if (!this.opts.hasPendingPush?.(p)) await this.opts.vault.trashToVault(p);
+      await untrackPaths(this.opts.index, this.opts.state, p);
+    }
+    if (paths.length > 0) this.opts.onRemoteChanges?.();
+    return paths.length;
+  }
+
+  /** Puts back in place the local files found by the last repair, approved by the user. */
+  async relink(opts: RepairOptions = {}): Promise<{ relinked: number; failed: number }> {
+    this.folders.clear();
+    const r = await this.relinkLocalFiles(await this.rootMapping(), true, opts.onIssue, opts.onProgress);
+    if (r.relinked > 0) this.opts.onRemoteChanges?.();
+    return r;
   }
 
   /** Local files no longer tracked (moved on the drive while the plugin could not follow,
@@ -300,13 +343,19 @@ export class RemoteChangeSync {
    *  the drive with the same name, size AND content (MD5), inside the working root and not
    *  tracked yet, is the same file: the local copy goes to its place and is tracked again.
    *  Left alone: empty files, different content, several identical copies on either side.
-   *  More than MASS_DELETE_THRESHOLD files: only after confirmation. */
-  private async relinkLocalFiles(rootMappingId: string): Promise<number> {
+   *  More than MASS_DELETE_THRESHOLD files: only once `approved` (returned as pending). */
+  private async relinkLocalFiles(
+    rootMappingId: string,
+    approved: boolean,
+    onIssue?: (path: string, reason: string) => void,
+    onProgress?: (done: number, total: number, current?: string) => void,
+  ): Promise<{ relinked: number; pending: number; failed: number }> {
+    const none = { relinked: 0, pending: 0, failed: 0 };
     const { localFiles, drive, vault } = this.opts;
-    if (!localFiles || !drive.findByNames || !vault.readBinary) return 0;
+    if (!localFiles || !drive.findByNames || !vault.readBinary) return none;
     const all = localFiles();
     const loose = all.filter((f) => f.size > 0 && !this.opts.index.has(f.path) && !isIgnored(f.path) && !isConflictCopy(f.path));
-    if (loose.length === 0) return 0;
+    if (loose.length === 0) return none;
     const baseName = (p: string) => p.slice(p.lastIndexOf('/') + 1);
     const names = new Set<string>();
     for (const f of loose) {
@@ -329,6 +378,7 @@ export class RemoteChangeSync {
         sums.set(f.path, md5(await vault.readBinary(f.path)));
       } catch (e) {
         console.error('[gdrive-fod] repair: relink skipped', f.path, e);
+        onIssue?.(f.path, errorText(e));
       }
     }
     const localTwins = new Map<string, number>(); // name + md5 → count
@@ -351,12 +401,14 @@ export class RemoteChangeSync {
       if (target !== path && taken.has(target)) continue; // never overwrite
       plan.push({ path, file, target, sum });
     }
-    if (plan.length === 0) return 0;
-    if (plan.length > MASS_DELETE_THRESHOLD && !((await this.opts.confirmRelink?.(plan.length)) ?? false)) return 0;
+    if (plan.length === 0) return none;
+    if (plan.length > MASS_DELETE_THRESHOLD && !approved) return { ...none, pending: plan.length };
 
     // 3. apply
     let relinked = 0;
-    for (const { path, file, target, sum } of plan) {
+    let failed = 0;
+    for (const [k, { path, file, target, sum }] of plan.entries()) {
+      onProgress?.(k, plan.length, path);
       try {
         const entry: MirrorEntry = {
           driveId: file.id, mimeType: file.mimeType, isFolder: false, hydrated: true, pinned: true,
@@ -370,6 +422,7 @@ export class RemoteChangeSync {
           this.opts.beforeLocalMove?.(target);
           try {
             await vault.rename(path, target);
+            if (vault.exists && !(await vault.exists(target))) throw new Error(`local move to ${target} did not happen`);
           } catch (e) {
             await untrackPaths(this.opts.index, this.opts.state, target);
             throw e;
@@ -381,9 +434,12 @@ export class RemoteChangeSync {
       } catch (e) {
         if (isNetworkError(e) && !String(e).includes('timed out')) throw e;
         console.error('[gdrive-fod] repair: relink skipped', path, e);
+        onIssue?.(path, errorText(e));
+        failed++;
       }
     }
-    return relinked;
+    onProgress?.(plan.length, plan.length);
+    return { relinked, pending: 0, failed };
   }
 
   private byId(): Map<string, string> {

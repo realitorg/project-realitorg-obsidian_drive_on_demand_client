@@ -1,0 +1,100 @@
+/** Long operations (drive check, folder download, freeing space…), in one place: the panel
+ *  band sums up the running one, the Activity window shows them all. Closing that window
+ *  never stops anything. */
+export type JobState = 'running' | 'done' | 'failed' | 'cancelled';
+
+export interface JobIssue {
+  path: string;
+  reason: string;
+}
+
+export interface JobAction {
+  label: string;
+  run: () => void;
+}
+
+export interface Job {
+  id: number;
+  title: string;
+  state: JobState;
+  done: number;
+  total: number;
+  /** Item being processed, shown under the progress bar. */
+  current?: string;
+  /** Outcome in one sentence, once finished. */
+  summary?: string;
+  issues: JobIssue[];
+  /** Something left for the user to approve (e.g. put 37 files back in place). */
+  action?: JobAction;
+  cancel?: () => void;
+}
+
+export interface JobHandle {
+  progress(done: number, total: number, current?: string): void;
+  issue(path: string, reason: string): void;
+  finish(summary: string, action?: JobAction): void;
+  fail(reason: string): void;
+  cancelled(): void;
+}
+
+const KEEP_FINISHED = 6;
+
+export class ActivityStore {
+  private list: Job[] = [];
+  private nextId = 1;
+  private subs = new Set<() => void>();
+
+  jobs(): Job[] {
+    return this.list;
+  }
+
+  running(): Job | undefined {
+    return this.list.find((j) => j.state === 'running');
+  }
+
+  /** Last finished job still waiting for the user (action to approve). */
+  awaiting(): Job | undefined {
+    return this.list.find((j) => j.state !== 'running' && j.action);
+  }
+
+  subscribe(cb: () => void): () => void {
+    this.subs.add(cb);
+    return () => this.subs.delete(cb);
+  }
+
+  start(title: string, cancel?: () => void): JobHandle {
+    const job: Job = { id: this.nextId++, title, state: 'running', done: 0, total: 0, issues: [], cancel };
+    this.list = [job, ...this.list];
+    this.emit();
+    const end = (patch: Partial<Job>) => {
+      Object.assign(job, patch, { current: undefined, cancel: undefined });
+      const finished = this.list.filter((j) => j.state !== 'running');
+      const drop = new Set(finished.slice(KEEP_FINISHED));
+      this.list = this.list.filter((j) => !drop.has(j));
+      this.emit();
+    };
+    return {
+      progress: (done, total, current) => {
+        Object.assign(job, { done, total, current });
+        this.emit();
+      },
+      issue: (path, reason) => {
+        job.issues.push({ path, reason });
+        this.emit();
+      },
+      finish: (summary, action) => end({ state: 'done', summary, action }),
+      fail: (reason) => end({ state: 'failed', summary: reason }),
+      cancelled: () => end({ state: 'cancelled' }),
+    };
+  }
+
+  /** The user acted on (or dismissed) a pending action. */
+  clearAction(job: Job): void {
+    job.action = undefined;
+    this.emit();
+  }
+
+  private emit(): void {
+    for (const cb of this.subs) cb();
+  }
+}

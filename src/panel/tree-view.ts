@@ -2,12 +2,14 @@ import { errorText } from '../util/error-text';
 // src/panel/tree-view.ts
 import { ItemView, WorkspaceLeaf, Notice, setIcon } from 'obsidian';
 import { statusLine, type SyncStatusStore } from './sync-status';
+import type { ActivityStore } from './activity';
 
 /** What the panel shows and triggers around synchronization (provided by the plugin). */
 export interface PanelStatusSource {
   store: SyncStatusStore;
   openConflicts(): void;
-  repair(): void;
+  activity: ActivityStore;
+  openActivity(): void;
   reconnect(): void;
   retry(): void;
   openFile(path: string): Promise<void>;
@@ -80,11 +82,20 @@ export class DriveTreeView extends ItemView {
     const src = this.statusSource;
     if (!el || !src) return;
     const snap = src.store.get();
-    const line = statusLine(snap, Date.now());
+    const running = src.activity.running();
+    const awaiting = src.activity.awaiting();
+    let line = statusLine(snap, Date.now());
+    if (running && line.tone !== 'error') {
+      line = { tone: 'busy', text: running.total > 0 ? t('band.job', { title: running.title, done: running.done, total: running.total }) : running.title };
+    } else if (awaiting?.action && line.tone === 'ok') {
+      line = { tone: 'warn', text: awaiting.action.label };
+    }
     el.empty();
-    el.className = `gdrive-fod-band is-${line.tone}`;
+    el.className = `gdrive-fod-band is-${line.tone} is-clickable`;
+    el.onclick = () => src.openActivity();
+    el.setAttr('aria-label', t('band.openActivity'));
     const icon = el.createSpan({ cls: 'gdrive-fod-band-icon' });
-    setIcon(icon, line.tone === 'ok' ? 'check-circle-2' : line.tone === 'busy' ? 'refresh-cw' : line.tone === 'warn' ? 'cloud-off' : 'alert-triangle');
+    setIcon(icon, line.tone === 'ok' ? 'check-circle-2' : line.tone === 'busy' ? 'refresh-cw' : line.tone === 'warn' ? (awaiting && !running ? 'inbox' : 'cloud-off') : 'alert-triangle');
     el.createSpan({ cls: 'gdrive-fod-band-text', text: line.text });
     const actions = el.createDiv({ cls: 'gdrive-fod-band-actions' });
     const chip = (label: string, cls: string, onClick: () => void, iconName?: string) => {
@@ -96,7 +107,11 @@ export class DriveTreeView extends ItemView {
     if (line.action === 'reconnect') chip(t('band.reconnectButton'), 'mod-cta', () => src.reconnect());
     if (line.action === 'retry') chip(t('band.retry'), '', () => src.retry());
     if (snap.conflicts > 0) chip(t('band.conflicts', { count: snap.conflicts }), 'is-warning', () => src.openConflicts(), 'git-merge');
-    chip(t('band.repair'), 'is-quiet', () => src.repair(), 'wrench');
+    chip(t('band.activity'), 'is-quiet', () => src.openActivity(), 'activity');
+    if (running && running.total > 0) {
+      const bar = el.createDiv({ cls: 'gdrive-fod-band-bar' });
+      bar.createDiv({ cls: 'gdrive-fod-band-fill' }).setCssProps({ '--dod-progress': `${Math.round((running.done / running.total) * 100)}%` });
+    }
   }
 
   /** Tapping a file opens it; if it is only on the drive, it is downloaded first. */
@@ -123,6 +138,7 @@ export class DriveTreeView extends ItemView {
     this.registerDomEvent(window, 'online', () => void this.revalidate());
     if (this.statusSource) {
       this.register(this.statusSource.store.subscribe(() => this.renderBand()));
+      this.register(this.statusSource.activity.subscribe(() => this.renderBand()));
       this.registerInterval(window.setInterval(() => this.renderBand(), 30_000)); // "N min ago"
     }
     // The panel must NEVER silently stay blank: any open error
@@ -385,6 +401,9 @@ export class DriveTreeView extends ItemView {
     this.failures.delete(node.path);
     await this.render();
     const thisRunDone: string[] = [];
+    const job = node.isFolder
+      ? this.statusSource?.activity.start(t(on ? 'activity.jobDownload' : 'activity.jobFreeUp', { name: node.name || t('picker.driveRoot') }), () => token.cancel())
+      : undefined;
     try {
       if (!node.isFolder) {
         if (on) await this.engine.syncFile(node, token);
@@ -393,22 +412,28 @@ export class DriveTreeView extends ItemView {
         const plan = await this.engine.planFolderSync(node, token);
         const total = plan.filter((n) => !n.isFolder).length;
         this.syncProgress.set(node.path, { done: 0, total });
+        job?.progress(0, total);
         const result = await this.engine.applyFolderSync(node, plan, token, (path) => {
           thisRunDone.push(path);
           this.doneWithinSync.add(path);
           const p = this.syncProgress.get(node.path);
           if (p) p.done++;
+          if (p) job?.progress(p.done, p.total, path);
           void this.render();
         });
-        if (result.failed.length > 0) {
-          this.failures.set(node.path, result.failed);
-          new Notice(t('panel.someFilesFailed', { count: result.failed.length }));
-        }
+        for (const f of result.failed) job?.issue(f, t('activity.downloadFailed'));
+        if (result.failed.length > 0) this.failures.set(node.path, result.failed);
+        job?.finish(t('activity.downloadDone', { count: total - result.failed.length, total }));
       } else {
         await this.engine.unsyncFolder(node, token);
+        job?.finish(t('activity.freeUpDone'));
       }
     } catch (err) {
-      if (!isCancelledError(err)) new Notice(t('panel.errorSync', { error: String(err) }));
+      if (isCancelledError(err)) job?.cancelled();
+      else {
+        job?.fail(errorText(err));
+        new Notice(t('panel.errorSync', { error: errorText(err) }));
+      }
     } finally {
       this.cancelTokens.delete(node.path);
       this.syncing.delete(node.path);

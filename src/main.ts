@@ -40,6 +40,9 @@ import { t } from './i18n';
 import { ConflictResolver, findConflicts } from './panel/conflicts';
 import { ConflictsModal } from './panel/conflicts-modal';
 import { SyncStatusStore } from './panel/sync-status';
+import { ActivityStore } from './panel/activity';
+import { ActivityModal } from './panel/activity-modal';
+import { isCancelledError } from './util/cancel-token';
 
 /** Built-in "Desktop app" OAuth client. Google states that the secret of an installed-app
  *  client is not confidential; it is stored reversed and split only to keep it out of
@@ -75,7 +78,8 @@ export default class GoogleDriveFodPlugin extends Plugin {
   private vaultSettings!: VaultSettingsSync;
   private workingRootId!: () => string;
   /** Full manual sync triggered from the settings ("Sync now"). */
-  private refreshAllFn!: (onProgress?: VsProgress, token?: CancelToken) => Promise<string>;
+  private refreshAllFn!: (onProgress?: VsProgress, token?: CancelToken, auto?: boolean) => Promise<string>;
+  readonly activity = new ActivityStore();
 
   async onload(): Promise<void> {
     // The config folder is not necessarily `.obsidian`: use the vault's one.
@@ -174,7 +178,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
     let conflictCount = 0;
     let openConflicts: () => void = () => {};
     statusEl.addClass('is-clickable');
-    statusEl.onclick = () => openConflicts();
+    statusEl.onclick = () => (conflictCount > 0 ? openConflicts() : this.openActivity());
     const renderStatus = () => {
       const kind: 'busy' | 'ok' | 'error' = syncing ? 'busy' : online ? 'ok' : 'error';
       if (`${kind}${conflictCount}` === lastKind) return; // avoids flicker on poll
@@ -301,7 +305,6 @@ export default class GoogleDriveFodPlugin extends Plugin {
       confirmMassDelete: (count) =>
         confirmModal(this.app, t('delete.confirmLocal', { count }), t('delete.confirmButton')),
       localFiles: () => this.app.vault.getFiles().map((f) => ({ path: toNfc(f.path), size: f.stat.size })),
-      confirmRelink: (count) => confirmModal(this.app, t('repair.confirmRelink', { count }), t('repair.confirmRelinkButton')),
       beforeLocalMove: (p) => pluginMoved.add(p),
     });
     await remoteSync.load();
@@ -368,6 +371,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
       openNote: (p) => void this.app.workspace.openLinkText(p, '', false),
     }).open();
     this.addCommand({ id: 'open-conflicts', name: t('command.openConflicts'), callback: () => openConflicts() });
+    this.addCommand({ id: 'open-activity', name: t('command.openActivity'), callback: () => this.openActivity() });
     this.app.workspace.onLayoutReady(() => {
       updateConflicts();
       this.registerEvent(this.app.vault.on('create', scheduleConflicts));
@@ -435,11 +439,8 @@ export default class GoogleDriveFodPlugin extends Plugin {
     const panelStatus = {
       store: statusStore,
       openConflicts: () => openConflicts(),
-      repair: () => {
-        void this.syncNow()
-          .then((msg) => new Notice(msg, 10000))
-          .catch((e) => reportFailure(e));
-      },
+      activity: this.activity,
+      openActivity: () => this.openActivity(),
       reconnect: () => this.startAuth(),
       retry: () => {
         statusStore.update({ error: undefined });
@@ -518,41 +519,94 @@ export default class GoogleDriveFodPlugin extends Plugin {
 
     // "Repair" (settings and conflict list): reconciles everything with the drive, in one pass.
     // Each step skips what fails and counts it; nothing blocks the rest.
-    this.refreshAllFn = async (onProgress?: VsProgress, token?: CancelToken): Promise<string> => {
+    // Puts back in place the files found by a check, once the user approved it (Activity).
+    const runRelink = (): void => {
+      if (this.checking) { new Notice(t('activity.alreadyRunning')); return; }
+      this.checking = true;
+      const job = this.activity.start(t('activity.jobRelink'));
+      void remoteSync.relink({
+        onProgress: (done, total, current) => job.progress(done, total, current),
+        onIssue: (path, reason) => job.issue(path, reason),
+      }).then(
+        (r) => { refreshPanels(); job.finish(t('activity.relinkDone', { count: r.relinked })); },
+        (e) => job.fail(errorText(e)),
+      ).finally(() => { this.checking = false; });
+    };
+    const runTrash = (): void => {
+      if (this.checking) { new Notice(t('activity.alreadyRunning')); return; }
+      this.checking = true;
+      const job = this.activity.start(t('activity.jobTrash'));
+      void remoteSync.trashPending().then(
+        (n) => { refreshPanels(); job.finish(t('activity.trashDone', { count: n })); },
+        (e) => job.fail(errorText(e)),
+      ).finally(() => { this.checking = false; });
+    };
+
+    // Drive check ("Repair"): reconciles everything with the drive, in one pass, as an
+    // Activity job. Runs on its own at startup (auto), or on demand. Each step skips what
+    // fails and reports it; nothing blocks the rest.
+    this.refreshAllFn = async (onProgress?: VsProgress, token?: CancelToken, auto = false): Promise<string> => {
+      if (this.checking) return t('activity.alreadyRunning');
+      this.checking = true;
+      const cancel = token ?? new CancelToken();
+      const job = this.activity.start(t(auto ? 'activity.jobAutoCheck' : 'activity.jobCheck'), () => cancel.cancel());
       setStatus('busy');
       try {
         await push.flushDebounced();
         await push.pushDirty(); // local changes never sent
         await push.flushPending();
-        token?.throwIfCancelled();
-        const rep = await remoteSync.repair(onProgress); // deleted, renamed, moved
-        token?.throwIfCancelled();
-        const r = await pull.refreshAllSynced(); // contenus
+        cancel.throwIfCancelled();
+        const rep = await remoteSync.repair({ // deleted, renamed, moved, sorted elsewhere
+          onProgress: (done, total, current) => { job.progress(done, total, current); onProgress?.(done, total); },
+          onIssue: (path, reason) => job.issue(path, reason),
+        });
+        cancel.throwIfCancelled();
+        const r = await pull.refreshAllSynced(); // contents
         const allFull = syncState.allFullFolders();
         const topLevelFull = allFull.filter(
           (p) => !allFull.some((other) => other !== p && p.startsWith(`${other}/`)),
         );
         const allFailed: string[] = [];
         for (const folderPath of topLevelFull) {
-          token?.throwIfCancelled();
+          cancel.throwIfCancelled();
+          job.progress(0, 0, folderPath);
           try {
-            allFailed.push(...await resyncFolder(folderPath)); // new items in full folders
+            for (const p of await resyncFolder(folderPath)) { allFailed.push(p); job.issue(p, t('activity.downloadFailed')); } // new items in full folders
           } catch (e) {
             console.error('[gdrive-fod] folder re-scan failed', folderPath, e);
             allFailed.push(folderPath);
+            job.issue(folderPath, errorText(e));
           }
         }
         refreshPanels();
         conflictCount = listConflicts().length;
         renderStatus();
-        return t('settings.repairDone', {
+        const summary = t('settings.repairDone', {
           renamed: rep.renamed + rep.relinked, removed: rep.removed, pulled: r.pulled,
           conflicts: conflictCount, failed: rep.failed + r.failed + allFailed.length,
         });
+        // approvals one at a time: put back in place first, then trash what is gone
+        job.finish(summary, rep.relinkPending > 0
+          ? { label: t('activity.relinkAction', { count: rep.relinkPending }), run: runRelink }
+          : rep.removalPending > 0
+            ? { label: t('activity.trashAction', { count: rep.removalPending }), run: runTrash }
+            : undefined);
+        return summary;
+      } catch (e) {
+        if (isCancelledError(e)) job.cancelled();
+        else job.fail(errorText(e));
+        throw e;
       } finally {
+        this.checking = false;
         setStatus('ok');
       }
     };
+
+    // Automatic check at startup, at most every 12 h: what was sorted or deleted on the
+    // drive while the plugin could not follow is put back in order without asking.
+    this.app.workspace.onLayoutReady(() => {
+      window.setTimeout(() => void this.autoCheck(), 20_000);
+    });
 
     this.settingTab = new DriveOnDemandSettingTab(this.app, this);
     this.addSettingTab(this.settingTab);
@@ -724,6 +778,27 @@ export default class GoogleDriveFodPlugin extends Plugin {
   /** Full sync repair; returns the summary to display. */
   syncNow(onProgress?: VsProgress, token?: CancelToken): Promise<string> {
     return this.refreshAllFn(onProgress, token);
+  }
+
+  private checking = false;
+
+  /** Activity window: every long operation, and the manual check. */
+  openActivity(): void {
+    new ActivityModal(this.app, this.activity, () => void this.syncNow().catch(() => undefined)).open();
+  }
+
+  private async autoCheck(): Promise<void> {
+    const prefs = (this.data.get().prefs ?? {}) as { lastAutoCheckAt?: number };
+    if (Date.now() - (prefs.lastAutoCheckAt ?? 0) < 12 * 3600_000) return;
+    if (!navigator.onLine || !(await this.auth.isConnected().catch(() => false))) return;
+    try {
+      await this.refreshAllFn(undefined, undefined, true);
+      const fresh = this.data.get();
+      fresh.prefs = { ...(fresh.prefs as object | undefined), lastAutoCheckAt: Date.now() };
+      await this.data.persist(); // only after success: a failed check runs again next start
+    } catch (e) {
+      console.error('[gdrive-fod] auto check', e);
+    }
   }
 
   private async activateDriveView(): Promise<void> {

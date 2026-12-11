@@ -556,3 +556,183 @@
 .dod-why li + li {
   margin-top: var(--size-2-2);
 }
+
+/* Panel banner: tappable, opens Activity; thin progress line while a job runs */
+.gdrive-fod-band.is-clickable {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.gdrive-fod-band-bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  overflow: hidden;
+  background: var(--background-modifier-border);
+}
+
+.gdrive-fod-band-fill {
+  width: var(--dod-progress, 0%);
+  height: 100%;
+  background: var(--interactive-accent);
+  transition: width 0.3s ease;
+}
+
+/* Activity: every long operation, live */
+.dod-activity-modal .modal-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+}
+
+.dod-activity-empty,
+.dod-activity-hint {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.dod-job {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  padding: var(--size-4-3);
+  background: var(--background-secondary);
+  border-radius: var(--radius-m);
+}
+
+.dod-job-head {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.dod-job-icon {
+  display: inline-flex;
+  color: var(--text-muted);
+}
+
+.dod-job-icon .svg-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.dod-job.is-running .dod-job-icon {
+  color: var(--interactive-accent);
+  animation: gdrive-fod-spin 1s linear infinite;
+}
+
+.dod-job.is-done .dod-job-icon {
+  color: var(--color-green);
+}
+
+.dod-job.is-failed .dod-job-icon {
+  color: var(--color-red);
+}
+
+.dod-job-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+}
+
+.dod-job-cancel {
+  font-size: var(--font-ui-smaller);
+}
+
+.dod-job-bar {
+  height: 6px;
+  overflow: hidden;
+  background: var(--background-modifier-border);
+  border-radius: 3px;
+}
+
+.dod-job-fill {
+  width: var(--dod-progress, 0%);
+  height: 100%;
+  background: var(--interactive-accent);
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+
+.dod-job-bar.is-indeterminate .dod-job-fill {
+  animation: dod-indeterminate 1.2s ease-in-out infinite;
+}
+
+@keyframes dod-indeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(340%); }
+}
+
+.dod-job-meta {
+  display: flex;
+  gap: var(--size-4-2);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.dod-job-current {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dod-job-summary {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.dod-job-action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+}
+
+.dod-job-issues summary {
+  color: var(--color-orange);
+  font-size: var(--font-ui-small);
+  cursor: pointer;
+}
+
+.dod-job-issues ul {
+  max-height: 40vh;
+  margin: var(--size-4-2) 0 0;
+  padding-left: 1.1em;
+  overflow-y: auto;
+}
+
+.dod-job-issue-path {
+  font-size: var(--font-ui-smaller);
+  word-break: break-all;
+}
+
+.dod-job-issue-reason {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.dod-activity-manual {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--size-4-1);
+  padding-top: var(--size-4-3);
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.dod-activity-manual-title {
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+}
+
+.dod-activity-manual-desc {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.4;
+}

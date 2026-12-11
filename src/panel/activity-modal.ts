@@ -1,0 +1,132 @@
+import { App, Modal, setIcon } from 'obsidian';
+import { t } from '../i18n';
+import type { ActivityStore, Job } from './activity';
+
+/** Every long operation, live: progress, cancel, problems in detail, actions to approve,
+ *  and the manual check for when something looks wrong. Closing it stops nothing. */
+export class ActivityModal extends Modal {
+  private unsubscribe?: () => void;
+  private openIssues = new Set<number>();
+  /** Live parts of running jobs, updated in place: a full redraw on every file would reset
+   *  the scroll on a phone. */
+  private live = new Map<number, { fill: HTMLElement; bar: HTMLElement; count: HTMLElement; current: HTMLElement }>();
+  private shape = '';
+  private frame = 0;
+
+  constructor(app: App, private store: ActivityStore, private checkNow: () => void) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.modalEl.addClass('dod-activity-modal');
+    this.titleEl.setText(t('activity.title'));
+    this.unsubscribe = this.store.subscribe(() => this.schedule());
+    this.render();
+  }
+
+  onClose(): void {
+    this.unsubscribe?.();
+    window.cancelAnimationFrame(this.frame);
+    this.contentEl.empty();
+  }
+
+  private schedule(): void {
+    if (this.frame) return;
+    this.frame = window.requestAnimationFrame(() => {
+      this.frame = 0;
+      this.update();
+    });
+  }
+
+  /** Same jobs, states, problems and actions: only the progress moves. */
+  private update(): void {
+    const jobs = this.store.jobs();
+    const shape = jobs.map((j) => `${j.id}:${j.state}:${j.issues.length}:${j.action ? 1 : 0}:${j.total > 0 ? 1 : 0}`).join('|');
+    if (shape !== this.shape) {
+      const scroller = this.modalEl;
+      const top = scroller.scrollTop;
+      this.render();
+      scroller.scrollTop = top;
+      return;
+    }
+    for (const job of jobs) {
+      const live = this.live.get(job.id);
+      if (!live) continue;
+      this.fillProgress(live, job);
+    }
+  }
+
+  private fillProgress(live: { fill: HTMLElement; bar: HTMLElement; count: HTMLElement; current: HTMLElement }, job: Job): void {
+    live.fill.setCssProps({ '--dod-progress': job.total > 0 ? `${Math.round((job.done / job.total) * 100)}%` : '30%' });
+    live.bar.toggleClass('is-indeterminate', job.total === 0);
+    live.count.setText(job.total > 0 ? t('activity.count', { done: job.done, total: job.total }) : t('activity.preparing'));
+    live.current.setText(job.current ? (job.current.split('/').pop() ?? job.current) : '');
+  }
+
+  private render(): void {
+    const el = this.contentEl;
+    el.empty();
+    this.live.clear();
+    const jobs = this.store.jobs();
+    this.shape = jobs.map((j) => `${j.id}:${j.state}:${j.issues.length}:${j.action ? 1 : 0}:${j.total > 0 ? 1 : 0}`).join('|');
+    if (jobs.length === 0) el.createDiv({ text: t('activity.empty'), cls: 'dod-activity-empty' });
+    for (const job of jobs) this.renderJob(el.createDiv({ cls: `dod-job is-${job.state}` }), job);
+    if (this.store.running()) el.createDiv({ text: t('activity.closeHint'), cls: 'dod-activity-hint' });
+
+    const manual = el.createDiv({ cls: 'dod-activity-manual' });
+    manual.createDiv({ text: t('activity.manualTitle'), cls: 'dod-activity-manual-title' });
+    manual.createDiv({ text: t('activity.manualDesc'), cls: 'dod-activity-manual-desc' });
+    const btn = manual.createEl('button', { text: t('activity.checkNow') });
+    btn.disabled = Boolean(this.store.running());
+    btn.onclick = () => this.checkNow();
+  }
+
+  private renderJob(card: HTMLElement, job: Job): void {
+    const head = card.createDiv({ cls: 'dod-job-head' });
+    const icon = head.createSpan({ cls: 'dod-job-icon' });
+    setIcon(icon, job.state === 'running' ? 'refresh-cw' : job.state === 'done' ? (job.issues.length ? 'alert-triangle' : 'check-circle-2') : job.state === 'failed' ? 'x-circle' : 'circle-slash');
+    head.createSpan({ text: job.title, cls: 'dod-job-title' });
+    if (job.state === 'running' && job.cancel) {
+      const cancel = head.createEl('button', { text: t('activity.cancel'), cls: 'dod-job-cancel' });
+      cancel.onclick = () => job.cancel?.();
+    }
+
+    if (job.state === 'running') {
+      const bar = card.createDiv({ cls: 'dod-job-bar' });
+      const fill = bar.createDiv({ cls: 'dod-job-fill' });
+      const meta = card.createDiv({ cls: 'dod-job-meta' });
+      const live = { fill, bar, count: meta.createSpan(), current: meta.createSpan({ cls: 'dod-job-current' }) };
+      this.live.set(job.id, live);
+      this.fillProgress(live, job);
+    } else if (job.state === 'cancelled') {
+      card.createDiv({ text: t('activity.cancelled'), cls: 'dod-job-summary' });
+    } else if (job.summary) {
+      card.createDiv({ text: job.summary, cls: 'dod-job-summary' });
+    }
+
+    if (job.action) {
+      const action = job.action;
+      const row = card.createDiv({ cls: 'dod-job-action' });
+      const go = row.createEl('button', { text: action.label, cls: 'mod-cta' });
+      go.onclick = () => {
+        this.store.clearAction(job);
+        action.run();
+      };
+      const later = row.createEl('button', { text: t('activity.dismiss') });
+      later.onclick = () => this.store.clearAction(job);
+    }
+
+    if (job.issues.length > 0) {
+      const details = card.createEl('details', { cls: 'dod-job-issues' });
+      details.open = this.openIssues.has(job.id);
+      details.ontoggle = () => (details.open ? this.openIssues.add(job.id) : this.openIssues.delete(job.id));
+      details.createEl('summary', { text: t('activity.issues', { count: job.issues.length }) });
+      const list = details.createEl('ul');
+      for (const issue of job.issues.slice(0, 200)) {
+        const li = list.createEl('li');
+        li.createDiv({ text: issue.path, cls: 'dod-job-issue-path' });
+        li.createDiv({ text: issue.reason, cls: 'dod-job-issue-reason' });
+      }
+    }
+  }
+}

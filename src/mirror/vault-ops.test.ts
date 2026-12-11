@@ -65,6 +65,8 @@ function fakeObsidian() {
     },
     createFolder: async (p: string) => {
       if (disk.has('DIR:' + p)) throw new Error('Folder already exists.');
+      const parent = p.split('/').slice(0, -1).join('/');
+      if (parent && !isDotPath(p) && !tracked.has(parent)) throw new Error(`ENOENT parent ${parent}`);
       disk.set('DIR:' + p, '');
       if (!isDotPath(p)) tracked.set(p, mkFolder(p));
     },
@@ -72,6 +74,13 @@ function fakeObsidian() {
     modifyBinary: async (f: TFile, data: ArrayBuffer) => { disk.set(f.path, data); },
     read: async (f: TFile) => disk.get(f.path) as string,
     readBinary: async (f: TFile) => disk.get(f.path) as ArrayBuffer,
+    rename: async (f: TFile | TFolder, np: string) => {
+      const parent = np.split('/').slice(0, -1).join('/');
+      if (parent && !tracked.has(parent)) throw new Error(`ENOENT parent ${parent}`);
+      tracked.delete(f.path);
+      f.path = np;
+      tracked.set(np, f);
+    },
     trash: async (f: TFile | TFolder) => { disk.delete(f.path); tracked.delete(f.path); },
   };
 
@@ -222,5 +231,19 @@ describe('ObsidianVaultOps — deletions made by the plugin', () => {
     await ops.trashToVault('b.md');
     expect(trashLocal).toHaveBeenCalledWith('b.md');
     expect(marked).toEqual(['a.md', 'b.md']);
+  });
+});
+
+describe('ObsidianVaultOps.rename', () => {
+  it('moves a file into folders that do not exist yet, creating each level, and finds NFD names', async () => {
+    const fake = fakeObsidian();
+    const ops = new ObsidianVaultOps(fake.vault as never, (f) => fake.vault.trash(f as never));
+    const nfd = 'a/e\u0301te\u0301.md';
+    fake.tracked.set('a', mkFolder('a'));
+    fake.tracked.set(nfd, mkFile(nfd));
+    await ops.rename('a/été.md'.normalize('NFC'), 'x/y/z/été.md');
+    expect(fake.tracked.has('x/y')).toBe(true);
+    expect(fake.tracked.has('x/y/z/été.md')).toBe(true);
+    expect(fake.tracked.has(nfd)).toBe(false);
   });
 });

@@ -152,11 +152,13 @@ export class ObsidianVaultOps implements VaultOps {
     const np = normalizePath(newPath);
     assertSafePath(op);
     assertSafePath(np);
-    const f = this.vault.getAbstractFileByPath(op);
+    // the file on disk may carry the other Unicode form (NFD names from macOS/Drive)
+    const f = this.vault.getAbstractFileByPath(op) ?? this.vault.getAbstractFileByPath(op.normalize('NFD'));
     if (!f) return; // nothing to rename locally
     // creates the destination parent folders if needed (move to a new folder)
-    const parent = np.split('/').slice(0, -1).join('/');
-    if (parent) await this.createFolder(parent);
+    // one level at a time: a vault may not create missing intermediate folders itself
+    const parts = np.split('/').slice(0, -1);
+    for (let k = 1; k <= parts.length; k++) await this.createFolder(parts.slice(0, k).join('/'));
     await this.vault.rename(f, np);
   }
 
