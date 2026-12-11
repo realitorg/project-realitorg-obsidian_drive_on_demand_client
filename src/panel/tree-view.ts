@@ -46,6 +46,8 @@ export class DriveTreeView extends ItemView {
   /** Progress of a folder sync in progress, by root path (for the % display). */
   private syncProgress = new Map<string, { done: number; total: number }>();
   private accountEmail?: string;
+  /** Last render found no Google account connected. */
+  private signedOut = false;
   /** Files that failed during the last sync, by path of the synced node. */
   private failures = new Map<string, string[]>();
   private details?: SyncDetailsModal;
@@ -85,7 +87,8 @@ export class DriveTreeView extends ItemView {
     const running = src.activity.running();
     const awaiting = src.activity.awaiting();
     let line = statusLine(snap, Date.now());
-    if (running && line.tone !== 'error') {
+    if (this.signedOut) line = { tone: 'warn', text: t('band.signedOut') };
+    else if (running && line.tone !== 'error') {
       line = running.paused
         ? { tone: 'warn', text: t('band.paused', { title: running.title }) }
         : { tone: 'busy', text: running.total > 0 ? t('band.job', { title: running.title, done: running.done, total: running.total }) : running.title };
@@ -97,7 +100,7 @@ export class DriveTreeView extends ItemView {
     el.onclick = () => src.openActivity();
     el.setAttr('aria-label', t('band.openActivity'));
     const icon = el.createSpan({ cls: 'gdrive-fod-band-icon' });
-    setIcon(icon, line.tone === 'ok' ? 'check-circle-2' : line.tone === 'busy' ? 'refresh-cw' : line.tone === 'warn' ? (running?.paused ? 'pause-circle' : awaiting && !running ? 'inbox' : 'cloud-off') : 'alert-triangle');
+    setIcon(icon, line.tone === 'ok' ? 'check-circle-2' : line.tone === 'busy' ? 'refresh-cw' : line.tone === 'warn' ? (this.signedOut ? 'user-x' : running?.paused ? 'pause-circle' : awaiting && !running ? 'inbox' : 'cloud-off') : 'alert-triangle');
     el.createSpan({ cls: 'gdrive-fod-band-text', text: line.text });
     const actions = el.createDiv({ cls: 'gdrive-fod-band-actions' });
     const chip = (label: string, cls: string, onClick: () => void, iconName?: string) => {
@@ -107,6 +110,7 @@ export class DriveTreeView extends ItemView {
       b.onclick = (e) => { e.stopPropagation(); onClick(); };
     };
     if (line.action === 'reconnect') chip(t('band.reconnectButton'), 'mod-cta', () => src.reconnect());
+    if (this.signedOut) chip(t('band.connect'), 'mod-cta', () => src.reconnect(), 'log-in');
     if (line.action === 'retry') chip(t('band.retry'), '', () => src.retry());
     if (snap.conflicts > 0) chip(t('band.conflicts', { count: snap.conflicts }), 'is-warning', () => src.openConflicts(), 'git-merge');
     chip(t('band.activity'), 'is-quiet', () => src.openActivity(), 'activity');
@@ -190,6 +194,12 @@ export class DriveTreeView extends ItemView {
     this.accountEmail = undefined;
     this.updateTitle();
     if (this.treeEl) await this.render();
+  }
+
+  /** Signed in: the tree and the account email come back. */
+  async onConnected(): Promise<void> {
+    void this.loadAccountEmail();
+    if (this.treeEl) await this.revalidate();
   }
 
   /** Changes arrived from Drive (rename, move, addition, deletion). */
@@ -282,6 +292,7 @@ export class DriveTreeView extends ItemView {
     const generation = ++this.renderGeneration;
     this.orphanCandidates.clear();
     const out = createDiv();
+    let signedOut = false;
     try {
       const rootId = this.workingRoot.rootId();
       const rootNodes = await this.childrenFor(rootId, '');
@@ -289,12 +300,23 @@ export class DriveTreeView extends ItemView {
     } catch (e) {
       out.empty();
       if (String(e).includes('NEED_INTERACTIVE_AUTH')) {
-        out.createDiv({ text: t('panel.notConnected') });
+        signedOut = true;
+        const box = out.createDiv({ cls: 'gdrive-fod-signed-out' });
+        box.createDiv({ text: t('panel.notConnected') });
+        const src = this.statusSource;
+        if (src) {
+          const btn = box.createEl('button', { text: t('band.connect'), cls: 'mod-cta' });
+          btn.onclick = () => src.reconnect();
+        }
       } else {
         out.createDiv({ text: t('panel.error', { error: errorText(e) }) });
       }
     }
     if (generation !== this.renderGeneration) return;
+    if (signedOut !== this.signedOut) {
+      this.signedOut = signedOut;
+      this.renderBand();
+    }
     this.treeEl.replaceChildren(...Array.from(out.childNodes));
     this.details?.refresh();
     void this.checkOrphans();

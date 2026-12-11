@@ -790,6 +790,10 @@ export default class GoogleDriveFodPlugin extends Plugin {
   private onConnected(): void {
     new Notice(t('settings.connectedOk'));
     this.settingTab?.refresh();
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+      const v = leaf.view;
+      if (v instanceof DriveTreeView) void v.onConnected();
+    }
   }
 
   /** Name of the working folder, or null if it is the Drive root. */
