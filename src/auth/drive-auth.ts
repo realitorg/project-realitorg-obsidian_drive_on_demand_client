@@ -1,5 +1,5 @@
 import type { HttpFn } from '../http';
-import type { TokenStore } from './token-store';
+import type { TokenStore, TokenIssuer } from './token-store';
 import { refreshAccessToken, type AppCredentials } from './google-oauth';
 
 interface RefreshResponse { access_token: string; expires_in: number }
@@ -11,6 +11,9 @@ export interface DriveAuthOptions {
   /** BYO mode: if the user's Google credentials are configured, the refresh
    *  happens DIRECTLY with Google (never via the broker). null/absent => Real-IT broker. */
   byoCredentials?: () => AppCredentials | null;
+  /** Credentials of the built-in "Desktop app" client: tokens it issued are refreshed
+   *  directly with Google, never through the broker. */
+  deviceCredentials?: AppCredentials;
 }
 
 /** Provides a valid Google access token. The refresh (and therefore the client_secret)
@@ -36,11 +39,13 @@ export class ObsidianDriveAuth {
     if (!refresh) throw new Error('NEED_INTERACTIVE_AUTH');
 
     const byo = this.opts.byoCredentials?.() ?? null;
+    const device = (await this.opts.store.getIssuer()) === 'device' ? this.opts.deviceCredentials ?? null : null;
+    const direct = byo ?? device;
 
-    // BYO mode: direct call to Google with the user's credentials.
-    if (byo) {
+    // BYO or device client: direct call to Google, no server involved.
+    if (direct) {
       try {
-        const r = await refreshAccessToken(this.opts.http, refresh, byo);
+        const r = await refreshAccessToken(this.opts.http, refresh, direct);
         this.cached = { value: r.accessToken, exp: Date.now() + r.expiresIn * 1000 };
         return r.accessToken;
       } catch (e) {
@@ -74,8 +79,8 @@ export class ObsidianDriveAuth {
     return j.access_token;
   }
 
-  async setRefreshFromClaim(refreshToken: string): Promise<void> {
-    await this.opts.store.setRefresh(refreshToken);
+  async setRefreshFromClaim(refreshToken: string, issuer?: TokenIssuer): Promise<void> {
+    await this.opts.store.setRefresh(refreshToken, issuer);
     this.cached = null;
   }
 

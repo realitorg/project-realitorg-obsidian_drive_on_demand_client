@@ -1,84 +1,77 @@
 # Privacy Policy — Drive on Demand
 
-_Last updated: 2026-07-23_
+_Last updated: 2026-12-11_
 
-This policy explains what data the **Drive on Demand** Obsidian plugin and its
-authentication broker process, and why. The plugin and broker are operated by
-**Real-IT (Loïc Bertrand)**, France.
+This policy explains what data the **Drive on Demand** Obsidian plugin processes, and why.
+The plugin is published by **Real-IT.org (Loïc Bertrand)**, France.
 
 ## Summary
 
 - The plugin runs **on your device** inside Obsidian.
-- Your **notes and file contents never pass through our servers.** File data
-  travels **directly between your device and Google Drive**.
-- Our **authentication broker** is used **only** for the Google sign-in flow
-  (exchanging and refreshing OAuth tokens), because the Google *client secret*
-  must not be embedded in a public/mobile application.
-- We do **not** use client-side telemetry, analytics or advertising, and we do
-  **not** sell or share your data.
+- **Everything happens between your device and Google.** Your notes and files are
+  **never sent to a server of ours**, and since 1.11.0 neither are your Google tokens
+  (see the exceptions below).
+- No telemetry, no analytics, no advertising. We do **not** sell or share any data.
+
+## Google user data the plugin accesses
+
+The plugin requests the Google Drive scope `https://www.googleapis.com/auth/drive`.
+It needs it to show your whole Drive in an explorer panel and to download, upload,
+rename, move and delete the files **you choose to sync** with your vault.
+
+The plugin uses this data **only** to provide that sync, on your device. It does not
+transfer it to anyone, does not use it for advertising, and does not let humans read it.
+
+Drive on Demand's use and transfer of information received from Google APIs adheres to the
+[Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy),
+including the Limited Use requirements.
+
+## How sign-in works
+
+Sign-in uses Google OAuth with PKCE, on your device. After you allow access, Google sends
+your browser to a local address (`http://127.0.0.1…`); you paste that address into the
+plugin, which exchanges it with Google directly for tokens. No server of ours is involved.
 
 ## What is stored on your device
 
-Stored locally in the plugin's own data file (`data.json`), on your device only:
+In the plugin's data file (`data.json`), on your device only:
 
-- Your Google **OAuth refresh token** (used to obtain short-lived access tokens).
-- Your **selective-sync state** (which files/folders you chose to sync).
-- A **mirror index** and a **cached copy of your Drive folder tree** (metadata
-  such as file names and revision ids), to work offline and avoid re-downloading.
+- your Google **refresh token**, used to obtain short-lived access tokens;
+- your **selective-sync state** (which files and folders you chose to sync);
+- a **mirror index** and a **cached copy of your Drive folder tree** (names, ids,
+  revision ids), to work offline and avoid downloading twice.
 
-This data is under your control. Removing the plugin and its folder deletes it.
+Removing the plugin and its folder deletes this data.
 
-## What the authentication broker processes
+## Real-IT sign-in service
 
-The broker (`https://obsidian-drive-on-demand-server.real-it.org`, operated by Real-IT) is
-involved **only** during Google authentication:
+A Real-IT service (`obsidian-drive-on-demand-server.real-it.org`) is still used in two cases,
+and never receives file contents:
 
-- **Sign-in:** it exchanges the one-time Google authorization code for tokens,
-  holds them **transiently** under a single-use pairing that is deleted once
-  your device claims it.
-- **Token refresh:** your device sends the refresh token to the broker, which
-  uses the Google *client secret* to return a short-lived access token. Tokens
-  are processed to perform this exchange and are **not** retained for analytics.
-- **Request logs:** the broker keeps minimal operational logs (timestamps,
-  endpoint, status) **without token values**, for reliability and abuse
-  prevention.
+- **Connections made before 1.11.0** keep renewing their access through it (it holds the
+  former client secret and returns a short-lived access token) until you reconnect.
+- **Advanced mode with your own Google Cloud project**: its page only redirects the
+  one-time sign-in code back to Obsidian; it does not exchange it and never sees your secret.
 
-The broker **never receives your notes, documents or file contents.**
+Its logs keep timestamps, endpoint and status only, without token values.
 
-## What Google receives
+## Your rights (GDPR)
 
-The plugin calls the Google Drive API directly, using the access scope you
-authorise, to **list, download and upload the files you choose to sync**. Your
-use of Google Drive is also governed by
-[Google's Privacy Policy](https://policies.google.com/privacy).
-
-## Legal basis & your rights (GDPR)
-
-Processing is based on your **consent** (you explicitly connect your account)
-and on the **performance of the service** you request. As a data subject you may
-request access to, correction of, or deletion of data we hold, and you may
+Processing is based on your **consent** (you connect your account yourself). You can
 **revoke access at any time** from your
-[Google Account permissions](https://myaccount.google.com/permissions) and by
-removing the plugin.
-
-## Data retention
-
-- On-device data: kept until you delete it (uninstall / remove the plugin folder).
-- Broker: pairing data is single-use and short-lived; operational logs are kept
-  for a limited period for reliability and security, then rotated.
+[Google Account permissions](https://myaccount.google.com/permissions) and by removing the
+plugin. For any request about data we might hold, contact us.
 
 ## Payments
 
-No payment is processed today. When a paid plan is introduced, billing will be
-handled by a third-party payment provider (e.g. Stripe); this policy will be
-updated to describe it before any charge occurs.
+No payment is processed today. If a paid plan is introduced, this policy will be updated
+before any charge.
 
 ## Changes
 
-We may update this policy; the "Last updated" date will reflect changes.
-The current version is always available at
+The "Last updated" date reflects changes. The current version is always available at
 <https://real-it.org/drive-on-demand>.
 
 ## Contact
 
-For any privacy request: **loic.bert.marcel@gmail.com** (Real-IT).
+**contact@real-it.org** (Real-IT.org)

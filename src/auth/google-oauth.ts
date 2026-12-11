@@ -10,6 +10,8 @@ export interface AppCredentials {
 
 export interface CodeExchangeCredentials extends AppCredentials {
   redirectUri: string;
+  /** PKCE verifier (device flow). */
+  codeVerifier?: string;
 }
 
 export interface TokenSet {
@@ -59,13 +61,15 @@ export async function exchangeCodeForTokens(
   code: string,
   creds: CodeExchangeCredentials,
 ): Promise<TokenSet> {
-  const j = await postForm(http, {
+  const params: Record<string, string> = {
     grant_type: 'authorization_code',
     code,
     client_id: creds.clientId,
     client_secret: creds.clientSecret,
     redirect_uri: creds.redirectUri,
-  });
+  };
+  if (creds.codeVerifier) params.code_verifier = creds.codeVerifier;
+  const j = await postForm(http, params);
   return {
     accessToken: j.access_token ?? '',
     refreshToken: j.refresh_token ?? '',

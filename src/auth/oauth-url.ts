@@ -3,6 +3,8 @@ export interface ConsentUrlOptions {
   redirectUri: string;
   scope: string;
   state: string;
+  /** PKCE S256 challenge (device flow). */
+  codeChallenge?: string;
 }
 
 /** Google OAuth consent URL. `access_type=offline` + `prompt=consent`
@@ -17,5 +19,9 @@ export function buildConsentUrl(opts: ConsentUrlOptions): string {
     access_type: 'offline',
     prompt: 'consent',
   });
+  if (opts.codeChallenge) {
+    params.set('code_challenge', opts.codeChallenge);
+    params.set('code_challenge_method', 'S256');
+  }
   return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
 }

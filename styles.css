@@ -436,3 +436,27 @@
 }
 .gdrive-fod-upload-btn .svg-icon { width: 16px; height: 16px; }
 .gdrive-fod-dot[data-state="online"] { stroke-width: 1.4; }
+
+/* Device sign-in: paste the address the browser landed on */
+.gdrive-fod-connect-steps {
+  padding-left: 1.2em;
+}
+
+.gdrive-fod-connect-paste,
+.gdrive-fod-connect-input {
+  width: 100%;
+  margin-top: var(--size-4-2);
+}
+
+.gdrive-fod-connect-error {
+  min-height: 1em;
+  margin-top: var(--size-4-2);
+  color: var(--text-error);
+}
+
+.gdrive-fod-connect-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--size-4-2);
+  margin-top: var(--size-4-3);
+}

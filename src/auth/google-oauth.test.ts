@@ -38,6 +38,15 @@ describe('exchangeCodeForTokens', () => {
     const { http } = httpReturning(400, { error: 'invalid_grant' });
     await expect(exchangeCodeForTokens(http, 'bad', CREDS)).rejects.toThrow(/invalid_grant/);
   });
+
+  it('sends the PKCE verifier when given, and only then', async () => {
+    const a = httpReturning(200, { refresh_token: 'RT' });
+    await exchangeCodeForTokens(a.http, 'c', CREDS);
+    expect(new URLSearchParams(a.calls[0].body).get('code_verifier')).toBeNull();
+    const b = httpReturning(200, { refresh_token: 'RT' });
+    await exchangeCodeForTokens(b.http, 'c', { ...CREDS, codeVerifier: 'VER' });
+    expect(new URLSearchParams(b.calls[0].body).get('code_verifier')).toBe('VER');
+  });
 });
 
 describe('refreshAccessToken', () => {

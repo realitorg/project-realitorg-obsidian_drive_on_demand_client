@@ -9,7 +9,7 @@ Browse your whole Drive from a side panel, keep only what you need on the device
 ## Get started
 
 1. **Install**: Settings → Community plugins → Browse → search **Drive on Demand** → Install → Enable.
-2. **Connect**: Settings → Drive on Demand → **Connect my account**, then sign in with Google.
+2. **Connect**: Settings → Drive on Demand → **Connect my account**, sign in with Google, then copy the address of the page Google sends you to (it starts with `http://127.0.0.1` and does not load) and paste it in the plugin.
 3. **Open the panel**: tap the cloud icon in the ribbon.
 4. **Use it**:
    - Tap a file to open it. If it is only on the drive, it downloads first.
@@ -39,16 +39,17 @@ The banner at the top of the panel always tells you where things stand: up to da
 
 ## Network use and privacy
 
-The plugin talks to two services only:
+The plugin talks to these services only:
 
-1. **Google Drive API** (`googleapis.com`), to list, download and upload the files you choose.
-2. **Real-IT sign-in service** (`obsidian-drive-on-demand-server.real-it.org`), only to sign in and renew your Google access. It keeps the Google client secret out of the plugin and never sees your notes or files.
+- **Google sign-in** (`accounts.google.com`, `oauth2.googleapis.com`), to connect your account and renew your access. Sign-in happens on your device: after allowing access, Google sends your browser to a local address (`http://127.0.0.1…`) that does not load; you paste that address back into the plugin.
+- **Google Drive API** (`googleapis.com`), to list, download and upload the files you choose.
+- **Real-IT sign-in service** (`obsidian-drive-on-demand-server.real-it.org`), only in two cases: renewing a connection made before 1.11.0 (until you reconnect), and the advanced mode with your own Google Cloud project, where it only redirects the sign-in back to Obsidian. It never receives your notes or files.
 
-Your Google access stays on your device. No telemetry, no ads. Details: [Privacy policy](PRIVACY.md).
+No telemetry, no ads. Details: [Privacy policy](PRIVACY.md).
 
 **Account**: a Google account is required.
 
-**Advanced**: to stay fully independent of the sign-in service, connect your own Google Cloud project: [docs/setup-byo.md](docs/setup-byo.md).
+**Advanced**: connect your own Google Cloud project: [docs/setup-byo.md](docs/setup-byo.md).
 
 ## Build from source
 

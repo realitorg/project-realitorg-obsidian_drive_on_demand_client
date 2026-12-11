@@ -10,12 +10,16 @@
 # then push an annotated tag whose first line serves as the release title.
 #   git tag -a 1.2.3 -m "1.2.3 - summary" -m "Details of the changes."
 #   git push origin main 1.2.3
+#
+# A beta tag (1.2.3-beta0) publishes a GitHub prerelease for testing (e.g. with BRAT):
+# push only the tag, not main, so the community store keeps the previous version.
 name: Release
 
 on:
   push:
     tags:
       - '[0-9]+.[0-9]+.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+-beta[0-9]+'
 
 permissions:
   contents: write
@@ -47,6 +51,7 @@ jobs:
           manifest=$(node -p "require('./manifest.json').version")
           package=$(node -p "require('./package.json').version")
           declared=$(node -p "require('./versions.json')['${tag}'] ?? ''")
+          case "$tag" in *-beta*) declared=beta ;; esac # betas never reach the store
           if [ "$tag" != "$manifest" ] || [ "$tag" != "$package" ] || [ -z "$declared" ]; then
             echo "::error::Tag ${tag}, manifest.json ${manifest}, package.json ${package}, versions.json '${declared}' : all three must carry ${tag}."
             exit 1
@@ -77,6 +82,8 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" main.js manifest.json styles.css --clobber
           else
-            gh release create "$tag" main.js manifest.json styles.css \
+            prerelease=""
+            case "$tag" in *-beta*) prerelease="--prerelease" ;; esac
+            gh release create "$tag" main.js manifest.json styles.css $prerelease \
               --verify-tag --title "${title:-$tag}" --notes "${notes:-$title}"
           fi

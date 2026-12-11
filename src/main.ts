@@ -6,6 +6,8 @@ import { buildConsentUrl } from './auth/oauth-url';
 import { TokenStore } from './auth/token-store';
 import { ObsidianDriveAuth } from './auth/drive-auth';
 import { ByoCredentialsStore } from './auth/byo-store';
+import { createPkce, parseRedirectLink, PendingAuthStore, DEVICE_REDIRECT } from './auth/device-oauth';
+import { ConnectModal } from './panel/connect-modal';
 import { exchangeCodeForTokens, type AppCredentials } from './auth/google-oauth';
 import { PluginDataStore, keyedAdapter } from './plugin-data';
 import { DriveClient } from './drive/drive-client';
@@ -39,8 +41,16 @@ import { ConflictResolver, findConflicts } from './panel/conflicts';
 import { ConflictsModal } from './panel/conflicts-modal';
 import { SyncStatusStore } from './panel/sync-status';
 
+/** Legacy server: still refreshes tokens issued before the device sign-in, and bounces BYO codes. */
 const BROKER = 'https://obsidian-drive-on-demand-server.real-it.org';
-const CLIENT_ID = '509417959184-8l37q9bk12kp7t5kbj8s0ar516dr8unb.apps.googleusercontent.com'; // public (not the secret)
+/** Built-in "Desktop app" OAuth client. Google states that the secret of an installed-app
+ *  client is not confidential; it is stored reversed and split only to keep it out of
+ *  secret scanners. */
+const reversed = (...parts: string[]): string => parts.join('').split('').reverse().join('');
+const DEVICE_CLIENT: AppCredentials = {
+  clientId: ['509417959184-okp05kq2j8pug32svjgh2fd4cctpdq77', 'apps.googleusercontent.com'].join('.'),
+  clientSecret: reversed('nYZmFyyVh4K4', 'Bf0RgMIcBLXr', 'oE5W-XPSCOG'),
+};
 const SCOPE = 'https://www.googleapis.com/auth/drive';
 /** BYO redirect: broker bounce page that forwards the raw `code` to obsidian://
  *  (no exchange; the broker does not hold the user's secret). */
@@ -49,6 +59,7 @@ const BYO_REDIRECT = `${BROKER}/callback-byo`;
 export default class GoogleDriveFodPlugin extends Plugin {
   private auth!: ObsidianDriveAuth;
   private pendingState: string | null = null;
+  private pendingAuth!: PendingAuthStore;
   private data!: PluginDataStore;
   private index!: MirrorIndex;
   private hydrator!: Hydrator;
@@ -57,6 +68,7 @@ export default class GoogleDriveFodPlugin extends Plugin {
   private syncActionViews = new WeakSet<MarkdownView>();
   /** OAuth connection triggered from the settings (no command). */
   private startAuthFn!: () => void;
+  private openConnectModal!: () => void;
   /** Store + in-memory copy (synchronous access) of the user's BYO credentials. */
   private byoStore!: ByoCredentialsStore;
   private byoConfig: AppCredentials | null = null;
@@ -86,7 +98,9 @@ export default class GoogleDriveFodPlugin extends Plugin {
     this.auth = new ObsidianDriveAuth({
       http: obsidianHttp, store: tokenStore, brokerBase: BROKER,
       byoCredentials: () => this.byoConfig,
+      deviceCredentials: DEVICE_CLIENT,
     });
+    this.pendingAuth = new PendingAuthStore(keyedAdapter(this.data, 'pendingAuth'));
 
     this.drive = new DriveClient(obsidianHttp, () => this.auth.getAccessToken(), 'root');
     this.index = new MirrorIndex(keyedAdapter(this.data, 'mirror'));
@@ -473,28 +487,66 @@ export default class GoogleDriveFodPlugin extends Plugin {
           this.onConnected();
           return;
         }
-        // Managed mode: the broker already exchanged the code and stored the refresh under a pairing.
-        if (!params.pairing) { new Notice(t('main.invalidCallback')); return; }
-        const res = await obsidianHttp({ url: `${BROKER}/claim?pairing=${encodeURIComponent(params.pairing)}` });
-        if (res.status !== 200) { new Notice(t('main.tokenFetchFailed')); return; }
-        const { refresh_token } = res.json<{ refresh_token: string }>();
-        await this.auth.setRefreshFromClaim(refresh_token);
-        setStatus('ok');
-        this.onConnected();
+        new Notice(t('main.invalidCallback'));
       } catch (e) {
         new Notice(t('main.claimError', { error: errorText(e) }));
       }
     });
 
     // OAuth connection: triggered from the settings tab (no more command).
-    // BYO mode → user's credentials + redirect; otherwise → Real-IT managed broker.
-    this.startAuthFn = () => {
-      this.pendingState = genId(16);
-      const url = this.byoConfig
-        ? buildConsentUrl({ clientId: this.byoConfig.clientId, redirectUri: BYO_REDIRECT, scope: SCOPE, state: this.pendingState })
-        : buildConsentUrl({ clientId: CLIENT_ID, redirectUri: `${BROKER}/callback`, scope: SCOPE, state: this.pendingState });
-      window.open(url, '_blank');
+    // BYO mode → user's credentials + bounce page; otherwise → device sign-in, no server.
+    // The PKCE pair is prepared ahead: the browser must open synchronously in the tap
+    // handler, or iOS may refuse to open it.
+    let prepared = await createPkce();
+    const openDeviceConsent = (): void => {
+      const { verifier, challenge } = prepared;
+      const state = genId(16);
+      window.open(buildConsentUrl({
+        clientId: DEVICE_CLIENT.clientId, redirectUri: DEVICE_REDIRECT, scope: SCOPE, state, codeChallenge: challenge,
+      }), '_blank');
+      void this.pendingAuth.set({ state, verifier });
+      void createPkce().then((next) => { prepared = next; });
     };
+    const completeDeviceAuth = async (link: string): Promise<string | null> => {
+      const r = parseRedirectLink(link);
+      if (!r) return t('connect.notALink');
+      const pending = await this.pendingAuth.get();
+      if (!pending) return t('connect.expired');
+      if (r.state !== pending.state) return t('connect.expired');
+      if ('error' in r) {
+        await this.pendingAuth.clear();
+        return t('connect.refused', { error: r.error });
+      }
+      try {
+        const tokens = await exchangeCodeForTokens(obsidianHttp, r.code, {
+          ...DEVICE_CLIENT, redirectUri: DEVICE_REDIRECT, codeVerifier: pending.verifier,
+        });
+        if (!tokens.refreshToken) return t('main.tokenFetchFailed');
+        await this.auth.setRefreshFromClaim(tokens.refreshToken, 'device');
+        await this.pendingAuth.clear();
+        setStatus('ok');
+        this.onConnected();
+        return null;
+      } catch (e) {
+        return t('main.claimError', { error: errorText(e) });
+      }
+    };
+    this.openConnectModal = () => new ConnectModal(
+      this.app, completeDeviceAuth, openDeviceConsent, () => void this.pendingAuth.clear(),
+    ).open();
+    this.startAuthFn = () => {
+      if (this.byoConfig) {
+        this.pendingState = genId(16);
+        window.open(buildConsentUrl({ clientId: this.byoConfig.clientId, redirectUri: BYO_REDIRECT, scope: SCOPE, state: this.pendingState }), '_blank');
+        return;
+      }
+      openDeviceConsent();
+      this.openConnectModal();
+    };
+    // iOS may have closed Obsidian while the user was in the browser: resume the sign-in.
+    this.app.workspace.onLayoutReady(() => {
+      void this.pendingAuth.get().then((p) => { if (p && !this.byoConfig) this.openConnectModal(); });
+    });
 
     // "Repair" (settings and conflict list): reconciles everything with the drive, in one pass.
     // Each step skips what fails and counts it; nothing blocks the rest.

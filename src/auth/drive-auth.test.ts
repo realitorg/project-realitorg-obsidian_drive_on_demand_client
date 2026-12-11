@@ -108,4 +108,41 @@ describe('ObsidianDriveAuth', () => {
     expect(params.get('client_id')).toBe('ucid');
     expect(params.get('client_secret')).toBe('usecret');
   });
+
+  it('refreshes a device-issued token directly with Google, never via the broker', async () => {
+    const store = memoryStore();
+    await store.setRefresh('1//dev', 'device');
+    const http = vi.fn(async () => jsonResponse(200, { access_token: 'AT-DEV', expires_in: 3599 })) as unknown as HttpFn;
+    const auth = new ObsidianDriveAuth({
+      http, store, brokerBase: 'https://broker',
+      deviceCredentials: { clientId: 'dev-id', clientSecret: 'dev-secret' },
+    });
+
+    expect(await auth.getAccessToken()).toBe('AT-DEV');
+    const call = (http as unknown as { mock: { calls: Array<[{ url: string; body: string }]> } }).mock.calls[0][0];
+    expect(call.url).toBe('https://oauth2.googleapis.com/token');
+    const params = new URLSearchParams(call.body);
+    expect(params.get('client_id')).toBe('dev-id');
+    expect(params.get('refresh_token')).toBe('1//dev');
+  });
+
+  it('keeps refreshing a legacy token (no issuer) through the broker', async () => {
+    const store = memoryStore();
+    await store.setRefresh('1//legacy');
+    const http = vi.fn(async () => jsonResponse(200, { access_token: 'AT', expires_in: 3599 })) as unknown as HttpFn;
+    const auth = new ObsidianDriveAuth({
+      http, store, brokerBase: 'https://broker',
+      deviceCredentials: { clientId: 'dev-id', clientSecret: 'dev-secret' },
+    });
+
+    await auth.getAccessToken();
+    expect(http).toHaveBeenCalledWith(expect.objectContaining({ url: 'https://broker/refresh' }));
+  });
+
+  it('forgets the issuer when the account is disconnected', async () => {
+    const store = memoryStore();
+    await store.setRefresh('1//dev', 'device');
+    await store.clear();
+    expect(await store.getIssuer()).toBeNull();
+  });
 });

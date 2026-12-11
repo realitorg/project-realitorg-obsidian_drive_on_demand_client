@@ -23,4 +23,11 @@ describe('buildConsentUrl', () => {
     expect(parsed.searchParams.get('scope')).toBe('https://www.googleapis.com/auth/drive');
     expect(parsed.searchParams.get('redirect_uri')).toBe('https://obsidian-drive-on-demand-server.real-it.org/callback');
   });
+
+  it('adds the PKCE challenge only when given', () => {
+    expect(parsed.searchParams.get('code_challenge')).toBeNull();
+    const pkce = new URL(buildConsentUrl({ clientId: 'c', redirectUri: 'http://127.0.0.1:47823', scope: 's', state: 'x', codeChallenge: 'CH' }));
+    expect(pkce.searchParams.get('code_challenge')).toBe('CH');
+    expect(pkce.searchParams.get('code_challenge_method')).toBe('S256');
+  });
 });
