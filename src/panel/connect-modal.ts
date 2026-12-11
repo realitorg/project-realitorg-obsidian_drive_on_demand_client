@@ -1,5 +1,6 @@
 import { App, Modal } from 'obsidian';
 import { t } from '../i18n';
+import { renderSignInSteps, renderWhy } from './sign-in-guide';
 
 /** Second half of the device sign-in: the browser lands on a page that does not load
  *  (http://127.0.0.1…). The user copies that address and pastes it here.
@@ -21,28 +22,28 @@ export class ConnectModal extends Modal {
   }
 
   onOpen(): void {
-    this.modalEl.addClass('gdrive-fod-connect');
+    this.modalEl.addClass('dod-connect-modal');
     this.titleEl.setText(t('connect.title'));
-    const steps = this.contentEl.createEl('ol', { cls: 'gdrive-fod-connect-steps' });
-    steps.createEl('li', { text: t('connect.step1') });
-    steps.createEl('li', { text: t('connect.step2') });
-    steps.createEl('li', { text: t('connect.step3') });
+    this.contentEl.createDiv({ text: t('settings.connectIntro'), cls: 'dod-connect-intro' });
+    renderSignInSteps(this.contentEl);
 
-    const pasteBtn = this.contentEl.createEl('button', { text: t('connect.paste'), cls: 'mod-cta gdrive-fod-connect-paste' });
+    // Step 4, done here: paste the address copied at step 3.
+    const action = this.contentEl.createDiv({ cls: 'dod-connect-action' });
+    const pasteBtn = action.createEl('button', { text: t('connect.paste'), cls: 'mod-cta' });
     pasteBtn.onclick = () => void this.pasteFromClipboard();
-
-    this.input = this.contentEl.createEl('input', {
+    this.input = action.createEl('input', {
       type: 'text',
-      cls: 'gdrive-fod-connect-input',
       attr: { placeholder: t('connect.placeholder'), autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' },
     });
-    this.errorEl = this.contentEl.createDiv({ cls: 'gdrive-fod-connect-error' });
+    this.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') void this.trySubmit(this.input.value); });
+    this.errorEl = action.createDiv({ cls: 'dod-connect-error' });
+    const links = action.createDiv({ cls: 'dod-connect-links' });
+    const again = links.createEl('a', { text: t('connect.reopen'), href: '#' });
+    again.onclick = (e) => { e.preventDefault(); this.reopenBrowser(); };
+    const ok = links.createEl('a', { text: t('connect.confirm'), href: '#' });
+    ok.onclick = (e) => { e.preventDefault(); void this.trySubmit(this.input.value); };
 
-    const footer = this.contentEl.createDiv({ cls: 'gdrive-fod-connect-footer' });
-    const okBtn = footer.createEl('button', { text: t('connect.confirm') });
-    okBtn.onclick = () => void this.trySubmit(this.input.value);
-    const againBtn = footer.createEl('button', { text: t('connect.reopen') });
-    againBtn.onclick = () => this.reopenBrowser();
+    renderWhy(this.contentEl);
   }
 
   /** Clipboard access needs a user gesture on iOS: only called from the button. */
