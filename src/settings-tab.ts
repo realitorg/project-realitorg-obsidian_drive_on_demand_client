@@ -4,7 +4,7 @@ import { CancelToken, isCancelledError } from './util/cancel-token';
 import type GoogleDriveFodPlugin from './main';
 import { t } from './i18n';
 import { confirmModal } from './panel/confirm-modal';
-import { renderSignInSteps, WhySignInModal } from './panel/sign-in-guide';
+import { renderSignInGuide } from './panel/sign-in-guide';
 
 type Mode = 'default' | 'self-hosted';
 
@@ -291,9 +291,8 @@ export class DriveOnDemandSettingTab extends PluginSettingTab {
       // Steps shown before connecting: the Google warning and the pasted address must not surprise.
       setting.settingEl.addClass('dod-connect');
       setting.setDesc(t('settings.connectIntro'));
-      renderSignInSteps(setting.infoEl);
+      renderSignInGuide(setting.infoEl);
       setting
-        .addButton((b) => b.setButtonText(t('settings.learnMore')).onClick(() => new WhySignInModal(this.app).open()))
         .addButton((b) =>
           b.setButtonText(t('settings.connect')).setCta().onClick(() => {
             this.plugin.startAuth();

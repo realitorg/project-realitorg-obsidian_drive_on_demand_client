@@ -473,36 +473,30 @@
 }
 
 .dod-guide {
-  display: flex;
-  flex-direction: column;
-  gap: var(--size-4-2);
   margin: var(--size-4-3) 0 0;
   padding: 0;
   list-style: none;
 }
 
 .dod-guide-step {
-  display: grid;
-  grid-template-columns: auto auto 1fr;
-  align-items: start;
-  gap: var(--size-4-3);
-  padding: var(--size-4-3);
-  background: var(--background-secondary);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-m);
-}
-
-.dod-guide-step.is-warning {
-  background: rgba(var(--color-orange-rgb), 0.1);
-  border-color: rgba(var(--color-orange-rgb), 0.4);
-}
-
-.dod-guide-badge {
   display: flex;
+  align-items: flex-start;
+  gap: var(--size-4-3);
+  padding: var(--size-4-2) 0;
+}
+
+.dod-guide-step + .dod-guide-step {
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.dod-guide-number {
+  flex: none;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.6em;
-  height: 1.6em;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
   color: var(--text-on-accent);
   font-size: var(--font-ui-smaller);
   font-weight: var(--font-semibold);
@@ -510,42 +504,44 @@
   border-radius: 50%;
 }
 
-.dod-guide-step.is-warning .dod-guide-badge {
+.dod-guide-step.is-warning .dod-guide-number {
   background: var(--color-orange);
-}
-
-.dod-guide-icon {
-  display: flex;
-  padding-top: 2px;
-  color: var(--text-muted);
-}
-
-.dod-guide-step.is-warning .dod-guide-icon {
-  color: var(--color-orange);
 }
 
 .dod-guide-title {
   color: var(--text-normal);
+  font-size: var(--font-ui-small);
   font-weight: var(--font-semibold);
 }
 
+.dod-guide-step.is-warning .dod-guide-title {
+  color: var(--color-orange);
+}
+
 .dod-guide-body {
-  margin-top: 2px;
   color: var(--text-muted);
   font-size: var(--font-ui-small);
-  line-height: 1.45;
+  line-height: 1.4;
 }
 
-/* "Learn more": why sign-in works this way */
-.dod-why-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--size-4-2);
-  padding-left: 1.2em;
-  line-height: 1.45;
-}
-
-.dod-why-link {
-  display: inline-block;
+/* "Why these steps?": collapsed by default, plain words */
+.dod-why {
   margin-top: var(--size-4-2);
+  font-size: var(--font-ui-small);
+}
+
+.dod-why summary {
+  color: var(--text-accent);
+  cursor: pointer;
+}
+
+.dod-why ul {
+  margin: var(--size-4-2) 0;
+  padding-left: 1.2em;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.dod-why li + li {
+  margin-top: var(--size-2-2);
 }
